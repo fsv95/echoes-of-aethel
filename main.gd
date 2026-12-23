@@ -1,2365 +1,2477 @@
 extends Node2D
-## Echoes of Aethel: O Véu Partido — 0.3.0-beta (botões dele, recortes limpos, vila viva + floresta)
-## Clique para iniciar -> menu caprichado -> vila vista de cima (ALttP),
-## Lior anda com pés animados, fala com NPCs, ataca e troca Luz <-> Cinzas
-## com a bússola de vidro rachada. FSV Studio — Um jogo de Fabrício.
-
-const VERSAO := "0.3.0-beta"
-const MUNDO := Vector2(2800, 3400) # vila (y<1900) + floresta ao sul
-const FONTE_PATH := "res://assets/fonte/Fonte_de_Aventura.ttf"
-
-var fonte: FontFile
-var estado := "titulo" # titulo, menu, ajustes, teclas, jogo, dialogo, pausa
-var estado_anterior := "menu"
-var tempo_estado := 0.0
-var plano_cinzas := false
-var tocando_musica := ""
-
-# ajustes / teclas
-var vol_musica := 0.8
-var vol_efeitos := 0.8
-var tela_cheia := true
-var teclas := {
-	"cima": KEY_UP, "baixo": KEY_DOWN, "esquerda": KEY_LEFT, "direita": KEY_RIGHT,
-	"atacar": KEY_J, "bussola": KEY_K, "falar": KEY_E, "pausa": KEY_ESCAPE,
-}
-var rotulos_acao := {
-	"cima": "Mover para cima", "baixo": "Mover para baixo",
-	"esquerda": "Mover para a esquerda", "direita": "Mover para a direita",
-	"atacar": "Atacar com a lâmina", "bussola": "Bússola Luz / Cinzas",
-	"falar": "Falar / interagir", "pausa": "Pausa",
-}
-var capturando_tecla := ""
-
-# mundo / jogador
-var mundo_no: Node2D
-var camera: Camera2D
-var jogador: Sprite2D
-var jogador_pos := Vector2(1400, 1280)
-var direcao := "frente"
-var andando := false
-var tempo_anim := 0.0
-var atacando := 0.0
-var colisoes: Array[Rect2] = []
-var npcs: Array = [] # {nome, pos, falas}
-var dialogo_falas: Array = []
-var dialogo_indice := 0
-var dialogo_nome := ""
-var neblina: CPUParticles2D
-var modulacao: CanvasModulate
-var tex_grama: Texture2D
-var tex_terra: Texture2D
-var tex_flores: Texture2D
-var frames_andar := {}
-var frames_parado := {}
-var frames_ataque: Array = []
-
-# UI
-var ui: CanvasLayer
-var camada_titulo: Control
-var camada_menu: Control
-var camada_ajustes: Control
-var camada_teclas: Control
-var camada_hud: Control
-var camada_dialogo: Control
-var camada_pausa: Control
-var camada_touch: Control
-var rotulo_toque: Label
-var botoes_menu: Array[Button] = []
-var gemas_menu: Array[Polygon2D] = []
-var botao_continuar: Button
-var rotulo_plano: Label
-var coracoes: Array[TextureRect] = []
-var dialogo_nome_label: Label
-var dialogo_texto_label: Label
-var dialogo_seta: Label
-var flash: ColorRect
-var veu_cinzas: ColorRect
-var slider_musica: HSlider
-var slider_efeitos: HSlider
-var check_tela_cheia: CheckBox
-var botoes_teclas := {}
-var touch_flags := {"cima": false, "baixo": false, "esquerda": false, "direita": false}
-var musica: AudioStreamPlayer
-# interiores
-var interior_atual := ""
-var interior_no: Node2D
-var colisoes_int: Array[Rect2] = []
-var npcs_int: Array = []
-var moveis_int: Array = [] # {normal, arruinado}
-var interagivel_int := {}
-var portas: Array = [] # {id, base}
-var porta_cooldown := 0.0
-var transicao := false
-var fade: ColorRect
-var tex_piso: Texture2D
-var tex_piso_gasto: Texture2D
-var tex_parede: Texture2D
-var tex_parede_janela: Texture2D
-var tex_tapete: Texture2D
-# touch de verdade (multitoque por indice)
-var toques_ativos := {} # indice -> acao do botao touch
-var forcar_touch := false
-var arrastando_slider: HSlider = null
-# teste automatizado de touch
-var teste_touch := false
-var teste_etapa := 0
-var teste_tempo := 0.0
-var teste_pos_antes := Vector2.ZERO
-var teste_falhas: Array = []
-# 0.3.0: vida, contadores, missao e entidades vivas
-var vida := 6 # meios-coracoes (3 coracoes)
+# Echoes of Aethel: O Véu Partido — 0.4.0-beta
+# Aventura top-down: vila, floresta, Santuário da Terra, dois mundos.
+const T := 64.0
+const VERSAO := "0.4.0-beta"
+var fonte: Font
+var tex_cache := {}
+var estado := "titulo" # titulo menu intro comojogar jogo dialogo pausa ajustes teclas gameover final
+var tempo := 0.0
+var tempo_jogo := 0.0
+# jogador
+var pos := Vector2(1408, 1088)
+var dir := Vector2.DOWN
+var dir_nome := "frente"
+var vida := 6
 var vida_max := 6
 var moedas := 0
 var gemas := 0
-var objetivo := 0
+var chaves := 0
+var chave_chefe := false
+var tem_bussola := false
+var tem_luvas := false
+var plano_cinzas := false
 var invencivel := 0.0
-var area_atual := "vila"
+var ataque_t := -1.0
+var ataque_dir := Vector2.DOWN
+var rolando_t := -1.0
+var rolar_dir := Vector2.DOWN
+var andando := false
+var anim_t := 0.0
+var passo_t := 0.0
+var knock := Vector2.ZERO
+# mundo
+var area := "vila"
+var area_dados := {}
+var objetos: Array = []
+var solidos: Array = []
+var npcs: Array = []
 var animais: Array = []
-var cortaveis: Array = []
-var quebraveis: Array = []
-var coletaveis: Array = []
 var inimigos: Array = []
-var bau_floresta := {}
-var sombra_jogador: Polygon2D
-var polen: CPUParticles2D
-var rotulo_moedas: Label
-var rotulo_gemas: Label
-var rotulo_objetivo: Label
-var rotulo_lugar: Label
-var lugar_tempo := 0.0
-var minimapa: Panel
-var painel_objetivo: Panel
-var minimapa_jogador: ColorRect
-var minimapa_bau: ColorRect
-var tex_coracao: Texture2D
-var tex_coracao_metade: Texture2D
-var tex_coracao_vazio: Texture2D
-var shot_modo := ""
-var shot_caminho := ""
-var shot_tempo := 0.0
+var projeteis: Array = []
+var coletaveis: Array = []
+var particulas: Array = []
+var blocos: Array = []
+var baus: Array = []
+var portas: Array = []
+var interruptores: Array = []
+var placas: Array = []
+var saidas: Array = []
+var espinhos: Array = []
+var aguas: Array = []
+var flags := {}
+var objetivo := ""
+var lugar_nome := ""
+var lugar_t := 0.0
+var aviso := ""
+var aviso_t := 0.0
+var fenda_t := -1.0
+var fenda_para_cinzas := false
+var transicao_t := -1.0
+var transicao_para := ""
+var transicao_pos := Vector2.ZERO
+var camera := Vector2.ZERO
+var checkpoint := {"area": "vila", "pos": Vector2(1408, 1088), "cinzas": false}
+var chefe := {}
+var chefe_ativo := false
+# dialogo / menus
+var dialogo_nome := ""
+var dialogo_falas: Array = []
+var dialogo_i := 0
+var dialogo_ao_fechar := ""
+var menu_i := 0
+var pausa_i := 0
+var intro_i := 0
+var item_obtido := {}
+var item_t := -1.0
+# ajustes / teclas
+var vol_musica := 0.8
+var vol_sfx := 0.9
+var tela_cheia := true
+var teclas := {"atacar": KEY_Z, "bussola": KEY_X, "rolar": KEY_SHIFT, "falar": KEY_E, "pausa": KEY_ESCAPE}
+var capturando_tecla := ""
+var ajustes_i := 0
+# audio
+var musica_player: AudioStreamPlayer
+var musica_atual := ""
+var sfx_players: Array = []
+var sfx_i := 0
+# touch
+var toques := {}
+var joy_ativo := false
+var joy_id := -1
+var joy_base := Vector2.ZERO
+var joy_vec := Vector2.ZERO
+var botoes_touch := {}
+var usar_touch := false
+var teste_modo := ""
+var teste_ok := 0
+var teste_total := 0
+var shot_nome := ""
+var shot_frames := 0
+
+func tex(caminho: String) -> Texture2D:
+	if not tex_cache.has(caminho):
+		tex_cache[caminho] = load(caminho)
+	return tex_cache[caminho]
 
 func _ready() -> void:
-	for arg in OS.get_cmdline_user_args():
-		if arg == "--teste-touch":
-			teste_touch = true
-			forcar_touch = true
-		if arg == "--forcar-touch":
-			forcar_touch = true
-	fonte = load(FONTE_PATH)
+	fonte = load("res://assets/fonte/Fonte_de_Aventura.ttf")
+	randomize()
 	carregar_ajustes()
 	configurar_entrada()
-	musica = AudioStreamPlayer.new()
-	add_child(musica)
-	aplicar_volume()
-	construir_mundo()
-	construir_ui()
-	if not OS.has_feature("android") and tela_cheia:
+	musica_player = AudioStreamPlayer.new()
+	add_child(musica_player)
+	for i in 10:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		sfx_players.append(p)
+	var args := OS.get_cmdline_user_args()
+	for a in args:
+		if a.begins_with("--teste="):
+			teste_modo = a.trim_prefix("--teste=")
+		if a.begins_with("--shot="):
+			shot_nome = a.trim_prefix("--shot=")
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		usar_touch = true
+	if tela_cheia and not OS.has_feature("android"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-	get_viewport().size_changed.connect(organizar_ui)
-	organizar_ui()
-	mudar_estado("titulo")
-	# modo de captura para verificação (screenshots reais do jogo)
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--shot="):
-			shot_modo = arg.trim_prefix("--shot=")
-		if arg.begins_with("--shot-path="):
-			shot_caminho = arg.trim_prefix("--shot-path=")
-	if shot_modo != "":
-		aplicar_shot()
+	tocar_musica("menu-tema")
+	if teste_modo != "":
+		await get_tree().create_timer(0.3).timeout
+		rodar_teste()
+	if shot_nome != "":
+		preparar_shot()
 
-func aplicar_shot() -> void:
-	match shot_modo:
-		"titulo": pass
-		"menu": mudar_estado("menu")
-		"ajustes": mudar_estado("ajustes")
-		"teclas": mudar_estado("teclas")
-		"vila":
-			entrar_vila(false)
-			jogador_pos = Vector2(1400, 1300)
-		"cinzas":
-			entrar_vila(false)
-			jogador_pos = Vector2(1400, 1300)
-			alternar_plano(true)
-		"dialogo":
-			forcar_touch = true
-			entrar_vila(false)
-			jogador_pos = Vector2(1060, 1180)
-			iniciar_dialogo("Nara — Feirante", falas_npc("Nara"))
-		"floresta":
-			forcar_touch = true
-			entrar_vila(false)
-			jogador_pos = Vector2(1400, 2620)
-			area_atual = "floresta"
-			objetivo = 3
-			atualizar_hud()
-			mostrar_lugar("Floresta de Aethel")
-		"floresta-cinzas":
-			forcar_touch = true
-			entrar_vila(false)
-			jogador_pos = Vector2(1400, 2900)
-			area_atual = "floresta"
-			objetivo = 3
-			atualizar_hud()
-			alternar_plano(true)
-		"vila-touch":
-			forcar_touch = true
-			entrar_vila(false)
-			jogador_pos = Vector2(1400, 1300)
-		"interior-loja":
-			entrar_vila(false)
-			construir_interior("loja")
-			interior_atual = "loja"
-			reparentar_jogador(interior_no)
-			ajustar_camera_interior()
-			jogador_pos = Vector2(960, 860)
-			direcao = "costas"
-			aplicar_plano(false)
-			mudar_estado("jogo")
-		"interior-oficina":
-			entrar_vila(false)
-			construir_interior("oficina")
-			interior_atual = "oficina"
-			reparentar_jogador(interior_no)
-			ajustar_camera_interior()
-			jogador_pos = Vector2(760, 700)
-			direcao = "costas"
-			aplicar_plano(false)
-			mudar_estado("jogo")
-		"interior-cinzas":
-			entrar_vila(false)
-			construir_interior("casa")
-			interior_atual = "casa"
-			reparentar_jogador(interior_no)
-			ajustar_camera_interior()
-			jogador_pos = Vector2(960, 860)
-			direcao = "costas"
-			plano_cinzas = true
-			aplicar_plano(false)
-			mudar_estado("jogo")
-	atualizar_jogador_sprite(0.0)
-	organizar_ui()
-	camera.position = jogador_pos if interior_atual == "" else Vector2(960, 590)
-	atualizar_hud()
+func configurar_entrada() -> void:
+	var mapa := {
+		"mover_cima": [KEY_W, KEY_UP], "mover_baixo": [KEY_S, KEY_DOWN],
+		"mover_esquerda": [KEY_A, KEY_LEFT], "mover_direita": [KEY_D, KEY_RIGHT],
+		"atacar": [teclas.atacar, KEY_J], "bussola": [teclas.bussola, KEY_K],
+		"rolar": [teclas.rolar, KEY_L], "falar": [teclas.falar, KEY_ENTER],
+		"pausa": [teclas.pausa, KEY_P],
+	}
+	for acao in mapa:
+		if not InputMap.has_action(acao):
+			InputMap.add_action(acao)
+		InputMap.action_erase_events(acao)
+		for k in mapa[acao]:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = k
+			InputMap.action_add_event(acao, ev)
+	var joy := {"atacar": JOY_BUTTON_X, "bussola": JOY_BUTTON_Y, "rolar": JOY_BUTTON_B,
+		"falar": JOY_BUTTON_A, "pausa": JOY_BUTTON_START}
+	for acao in joy:
+		var ev := InputEventJoypadButton.new()
+		ev.button_index = joy[acao]
+		InputMap.action_add_event(acao, ev)
+	for acao_ui in ["ui_accept", "ui_cancel", "ui_up", "ui_down", "ui_left", "ui_right"]:
+		if not InputMap.has_action(acao_ui):
+			InputMap.add_action(acao_ui)
 
-# ---------------------------------------------------------------- ajustes
 func carregar_ajustes() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://ajustes.cfg") == OK:
-		vol_musica = cfg.get_value("audio", "musica", 0.8)
-		vol_efeitos = cfg.get_value("audio", "efeitos", 0.8)
-		tela_cheia = cfg.get_value("video", "tela_cheia", true)
-		for acao in teclas.keys():
+		vol_musica = cfg.get_value("ajustes", "vol_musica", 0.8)
+		vol_sfx = cfg.get_value("ajustes", "vol_sfx", 0.9)
+		tela_cheia = cfg.get_value("ajustes", "tela_cheia", true)
+		for acao in teclas:
 			teclas[acao] = cfg.get_value("teclas", acao, teclas[acao])
 
 func salvar_ajustes() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("audio", "musica", vol_musica)
-	cfg.set_value("audio", "efeitos", vol_efeitos)
-	cfg.set_value("video", "tela_cheia", tela_cheia)
-	for acao in teclas.keys():
+	cfg.set_value("ajustes", "vol_musica", vol_musica)
+	cfg.set_value("ajustes", "vol_sfx", vol_sfx)
+	cfg.set_value("ajustes", "tela_cheia", tela_cheia)
+	for acao in teclas:
 		cfg.set_value("teclas", acao, teclas[acao])
 	cfg.save("user://ajustes.cfg")
 
-func aplicar_volume() -> void:
-	var db := -40.0 if vol_musica <= 0.01 else linear_to_db(vol_musica)
-	AudioServer.set_bus_volume_db(0, db)
+func tocar_musica(nome: String) -> void:
+	if musica_atual == nome:
+		return
+	musica_atual = nome
+	var stream: AudioStream = load("res://assets/audio/" + nome + ".ogg")
+	if stream is AudioStreamOggVorbis:
+		stream.loop = true
+	musica_player.stream = stream
+	musica_player.volume_db = linear_to_db(maxf(vol_musica, 0.001)) - 4.0
+	musica_player.play()
 
-func configurar_entrada() -> void:
-	for acao in teclas.keys():
-		if not InputMap.has_action(acao):
-			InputMap.add_action(acao)
-		InputMap.action_erase_events(acao)
-		var ev := InputEventKey.new()
-		ev.physical_keycode = teclas[acao]
-		InputMap.action_add_event(acao, ev)
-	# alternativas fixas (WASD) além da tecla editável
-	var extras := {"cima": KEY_W, "baixo": KEY_S, "esquerda": KEY_A, "direita": KEY_D}
-	for acao in extras.keys():
-		var ev := InputEventKey.new()
-		ev.physical_keycode = extras[acao]
-		InputMap.action_add_event(acao, ev)
-	# gamepad: D-pad + botões (A bússola, B atacar, X falar, Start pausa)
-	var joy := {
-		"cima": JOY_BUTTON_DPAD_UP, "baixo": JOY_BUTTON_DPAD_DOWN,
-		"esquerda": JOY_BUTTON_DPAD_LEFT, "direita": JOY_BUTTON_DPAD_RIGHT,
-		"bussola": JOY_BUTTON_A, "atacar": JOY_BUTTON_B,
-		"falar": JOY_BUTTON_X, "pausa": JOY_BUTTON_START,
-	}
-	for acao in joy.keys():
-		var ev := InputEventJoypadButton.new()
-		ev.button_index = joy[acao]
-		InputMap.action_add_event(acao, ev)
-	# navegação de menus por gamepad/teclado
-	for acao_ui in ["ui_accept", "ui_cancel", "ui_up", "ui_down", "ui_left", "ui_right"]:
-		if not InputMap.has_action(acao_ui):
-			InputMap.add_action(acao_ui)
-	var ui_joy := {"ui_accept": JOY_BUTTON_A, "ui_cancel": JOY_BUTTON_B,
-		"ui_up": JOY_BUTTON_DPAD_UP, "ui_down": JOY_BUTTON_DPAD_DOWN,
-		"ui_left": JOY_BUTTON_DPAD_LEFT, "ui_right": JOY_BUTTON_DPAD_RIGHT}
-	for acao_ui in ui_joy.keys():
-		var ev := InputEventJoypadButton.new()
-		ev.button_index = ui_joy[acao_ui]
-		InputMap.action_add_event(acao_ui, ev)
+func sfx(nome: String, vol := 1.0) -> void:
+	var p: AudioStreamPlayer = sfx_players[sfx_i]
+	sfx_i = (sfx_i + 1) % sfx_players.size()
+	p.stream = load("res://assets/audio/" + nome + ".wav")
+	p.volume_db = linear_to_db(maxf(vol_sfx * vol, 0.001))
+	p.play()
 
-func salvar_jogo() -> void:
-	var cfg := ConfigFile.new()
-	cfg.set_value("jogo", "pos_x", jogador_pos.x)
-	cfg.set_value("jogo", "pos_y", jogador_pos.y)
-	cfg.set_value("jogo", "cinzas", plano_cinzas)
-	cfg.set_value("jogo", "interior", interior_atual)
-	cfg.set_value("jogo", "vida", vida)
-	cfg.set_value("jogo", "moedas", moedas)
-	cfg.set_value("jogo", "gemas", gemas)
-	cfg.set_value("jogo", "objetivo", objetivo)
-	cfg.set_value("jogo", "bau_aberto", bau_floresta.get("aberto", false))
-	cfg.save("user://save.cfg")
+func musica_da_area() -> String:
+	if chefe_ativo:
+		return "batalha"
+	if plano_cinzas:
+		return "cinzas-vila" if area in ["vila", "floresta"] else "cinzas"
+	match area:
+		"vila": return "vila"
+		"floresta": return "floresta"
+		_: return "dungeon-santuario"
 
 func existe_save() -> bool:
 	return FileAccess.file_exists("user://save.cfg")
 
-# ---------------------------------------------------------------- mundo
-func tex(caminho: String) -> Texture2D:
-	return load(caminho)
+func salvar_jogo() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("jogo", "versao", VERSAO)
+	cfg.set_value("jogo", "area", area)
+	cfg.set_value("jogo", "pos_x", pos.x)
+	cfg.set_value("jogo", "pos_y", pos.y)
+	cfg.set_value("jogo", "cinzas", plano_cinzas)
+	cfg.set_value("jogo", "vida", vida)
+	cfg.set_value("jogo", "vida_max", vida_max)
+	cfg.set_value("jogo", "moedas", moedas)
+	cfg.set_value("jogo", "gemas", gemas)
+	cfg.set_value("jogo", "chaves", chaves)
+	cfg.set_value("jogo", "chave_chefe", chave_chefe)
+	cfg.set_value("jogo", "bussola", tem_bussola)
+	cfg.set_value("jogo", "luvas", tem_luvas)
+	cfg.set_value("jogo", "tempo", tempo_jogo)
+	cfg.set_value("jogo", "objetivo", objetivo)
+	cfg.set_value("jogo", "flags", JSON.stringify(flags))
+	cfg.set_value("jogo", "checkpoint_area", checkpoint.area)
+	cfg.set_value("jogo", "checkpoint_x", checkpoint.pos.x)
+	cfg.set_value("jogo", "checkpoint_y", checkpoint.pos.y)
+	cfg.set_value("jogo", "checkpoint_cinzas", checkpoint.cinzas)
+	cfg.save("user://save.cfg")
 
-func construir_mundo() -> void:
-	tex_grama = tex("res://assets/cenario/grama.png")
-	tex_terra = tex("res://assets/cenario/terra.png")
-	tex_flores = tex("res://assets/cenario/grama-flores.png")
-	modulacao = CanvasModulate.new()
-	add_child(modulacao)
-	mundo_no = Node2D.new()
-	mundo_no.y_sort_enabled = true
-	add_child(mundo_no)
-	interior_no = Node2D.new()
-	interior_no.y_sort_enabled = true
-	interior_no.visible = false
-	add_child(interior_no)
-	tex_piso = tex("res://assets/interiores/piso-madeira.png")
-	tex_piso_gasto = tex("res://assets/interiores/piso-gasto.png")
-	tex_parede = tex("res://assets/interiores/parede.png")
-	tex_parede_janela = tex("res://assets/interiores/parede-janela.png")
-	tex_tapete = tex("res://assets/interiores/tapete.png")
+func carregar_jogo() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://save.cfg") != OK:
+		return false
+	area = cfg.get_value("jogo", "area", "vila")
+	pos = Vector2(cfg.get_value("jogo", "pos_x", 1408), cfg.get_value("jogo", "pos_y", 1088))
+	plano_cinzas = cfg.get_value("jogo", "cinzas", false)
+	vida_max = cfg.get_value("jogo", "vida_max", 6)
+	vida = clampi(cfg.get_value("jogo", "vida", vida_max), 1, vida_max)
+	moedas = cfg.get_value("jogo", "moedas", 0)
+	gemas = cfg.get_value("jogo", "gemas", 0)
+	chaves = cfg.get_value("jogo", "chaves", 0)
+	chave_chefe = cfg.get_value("jogo", "chave_chefe", false)
+	tem_bussola = cfg.get_value("jogo", "bussola", false)
+	tem_luvas = cfg.get_value("jogo", "luvas", false)
+	tempo_jogo = cfg.get_value("jogo", "tempo", 0.0)
+	objetivo = cfg.get_value("jogo", "objetivo", "")
+	var f = JSON.parse_string(cfg.get_value("jogo", "flags", "{}"))
+	flags = f if f is Dictionary else {}
+	checkpoint = {"area": cfg.get_value("jogo", "checkpoint_area", "vila"),
+		"pos": Vector2(cfg.get_value("jogo", "checkpoint_x", 1408), cfg.get_value("jogo", "checkpoint_y", 1088)),
+		"cinzas": cfg.get_value("jogo", "checkpoint_cinzas", false)}
+	# migracao do save da 0.3.0: bau da floresta aberto = bussola obtida
+	if cfg.get_value("jogo", "bau_aberto", false) and not tem_bussola:
+		tem_bussola = true
+		flags["bau_bussola"] = true
+	if area == "" or area == "interior":
+		area = "vila"
+	return true
 
-	# construções: textura, base (centro embaixo), altura alvo, largura de colisão
-	var predios := [
-		["oficina-eldan.png", Vector2(520, 560), 430.0, 560.0],
-		["loja-geral.png", Vector2(1080, 470), 450.0, 640.0],
-		["taverna.png", Vector2(1760, 470), 450.0, 620.0],
-		["ferreiro.png", Vector2(2380, 560), 460.0, 620.0],
-		["loja-pocoes.png", Vector2(520, 1300), 450.0, 600.0],
-		["guilda.png", Vector2(2380, 1300), 460.0, 520.0],
-		["casa-palha.png", Vector2(1080, 1620), 430.0, 460.0],
-		["casa-telha.png", Vector2(1760, 1620), 420.0, 470.0],
-		["cabana.png", Vector2(1400, 330), 400.0, 450.0],
-		["banca-frutas.png", Vector2(1060, 1010), 300.0, 280.0],
-		["banca-peixe.png", Vector2(1740, 1010), 300.0, 250.0],
-		["fonte.png", Vector2(1400, 950), 470.0, 430.0],
-	]
-	for p in predios:
-		adicionar_cenario(p[0], p[1], p[2], p[3])
-
-	# árvores e objetos espalhados (determinístico, fora dos caminhos)
-	var arvores := [
-		["arvore-redonda.png", Vector2(220, 260)], ["pinheiro.png", Vector2(820, 240)],
-		["arvore-florida.png", Vector2(1980, 240)], ["arvore-redonda.png", Vector2(2600, 280)],
-		["pinheiro.png", Vector2(240, 920)], ["arvore-florida.png", Vector2(2580, 920)],
-		["arvore-redonda.png", Vector2(300, 1620)], ["pinheiro.png", Vector2(2520, 1640)],
-		["arvore-florida.png", Vector2(760, 1180)], ["arvore-redonda.png", Vector2(2060, 1180)],
-		["pinheiro.png", Vector2(760, 720)], ["arvore-redonda.png", Vector2(2060, 720)],
-		["arbusto.png", Vector2(1180, 620)], ["arbusto.png", Vector2(1640, 620)],
-		["arbusto.png", Vector2(1180, 1400)], ["arbusto.png", Vector2(1640, 1400)],
-		["barril.png", Vector2(880, 560)], ["barril.png", Vector2(1960, 560)],
-		["banco.png", Vector2(1150, 1120)], ["banco.png", Vector2(1660, 1120)],
-		["pedra.png", Vector2(420, 1050)], ["pedra.png", Vector2(2420, 1050)],
-		["placa.png", Vector2(1520, 1370)],
-	]
-	for a in arvores:
-		var altura := 300.0 if a[0].begins_with("arvore") or a[0] == "pinheiro.png" else (78.0 if a[0] == "banco.png" else 120.0)
-		adicionar_cenario(a[0], a[1], altura, 90.0 if altura > 200.0 else 60.0)
-
-	# portas dos predios com interior (base = centro embaixo do predio)
-	portas = [
-		{"id": "oficina", "base": Vector2(520, 560)},
-		{"id": "loja", "base": Vector2(1080, 470)},
-		{"id": "taverna", "base": Vector2(1760, 470)},
-		{"id": "ferreiro", "base": Vector2(2380, 560)},
-		{"id": "pocoes", "base": Vector2(520, 1300)},
-		{"id": "guilda", "base": Vector2(2380, 1300)},
-		{"id": "casa", "base": Vector2(1080, 1620)},
-	]
-	# NPCs da rua (os donos ficam dentro dos predios)
-	adicionar_npc("Nara", "npc-feirantes-1.png", Vector2(1060, 1080))
-	adicionar_npc("Pip", "npc-feirantes-7.png", Vector2(1740, 1080))
-	construir_vida()
-
-	# quadros do Lior (pés animados nas 4 direções)
-	for dir_nome in ["frente", "costas"]:
-		frames_andar[dir_nome] = []
-		for i in range(1, 5):
-			frames_andar[dir_nome].append(tex("res://assets/personagens/heroi-andar-%s-%d.png" % [dir_nome, i]))
-	frames_andar["esquerda"] = []
-	frames_andar["direita"] = []
-	for i in range(1, 5):
-		frames_andar["esquerda"].append(tex("res://assets/personagens/heroi-andar-lateral-esquerda-%d.png" % i))
-		frames_andar["direita"].append(tex("res://assets/personagens/heroi-andar-lateral-direita-%d.png" % i))
-	frames_parado = {
-		"frente": tex("res://assets/personagens/heroi-parado-frente.png"),
-		"costas": tex("res://assets/personagens/heroi-parado-costas.png"),
-		"esquerda": tex("res://assets/personagens/heroi-parado-esquerda.png"),
-		"direita": tex("res://assets/personagens/heroi-parado-direita.png"),
-	}
-	for i in range(1, 9):
-		frames_ataque.append(tex("res://assets/personagens/heroi-ataque-lamina-%d.png" % i))
-
-	jogador = Sprite2D.new()
-	jogador.scale = Vector2(0.72, 0.72)
-	mundo_no.add_child(jogador)
-	sombra_jogador = adicionar_sombra(mundo_no, jogador_pos, 78.0)
-
-	# névoa do Vale das Cinzas
-	neblina = CPUParticles2D.new()
-	neblina.amount = 90
-	neblina.lifetime = 7.0
-	neblina.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	neblina.emission_rect_extents = Vector2(1100, 650)
-	neblina.direction = Vector2(1, 0.15)
-	neblina.spread = 25.0
-	neblina.initial_velocity_min = 18.0
-	neblina.initial_velocity_max = 42.0
-	neblina.scale_amount_min = 1.1
-	neblina.scale_amount_max = 2.3
-	neblina.color = Color(0.75, 0.7, 0.95, 0.10)
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1, 1, 1, 1))
-	grad.set_color(1, Color(1, 1, 1, 0))
-	var tex_nevoa := GradientTexture2D.new()
-	tex_nevoa.gradient = grad
-	tex_nevoa.fill = GradientTexture2D.FILL_RADIAL
-	tex_nevoa.fill_from = Vector2(0.5, 0.5)
-	tex_nevoa.fill_to = Vector2(1.0, 0.5)
-	tex_nevoa.width = 128
-	tex_nevoa.height = 128
-	neblina.texture = tex_nevoa
-	neblina.visible = false
-	neblina.z_index = 50
-	add_child(neblina)
-	# polen e folhinhas flutuando no Reino da Luz
-	polen = CPUParticles2D.new()
-	polen.amount = 46
-	polen.lifetime = 6.0
-	polen.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	polen.emission_rect_extents = Vector2(1050, 620)
-	polen.direction = Vector2(-0.6, 0.45)
-	polen.spread = 40.0
-	polen.initial_velocity_min = 14.0
-	polen.initial_velocity_max = 34.0
-	polen.gravity = Vector2(0, 6)
-	polen.scale_amount_min = 0.05
-	polen.scale_amount_max = 0.11
-	polen.color = Color(1.0, 0.95, 0.6, 0.5)
-	polen.texture = tex_nevoa
-	polen.z_index = 50
-	add_child(polen)
-	# agua da fonte da praca: gotinhas subindo e caindo
-	var fonte_agua := CPUParticles2D.new()
-	fonte_agua.amount = 70
-	fonte_agua.lifetime = 1.15
-	fonte_agua.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-	fonte_agua.emission_sphere_radius = 46.0
-	fonte_agua.direction = Vector2(0, -1)
-	fonte_agua.spread = 26.0
-	fonte_agua.initial_velocity_min = 95.0
-	fonte_agua.initial_velocity_max = 150.0
-	fonte_agua.gravity = Vector2(0, 260)
-	fonte_agua.scale_amount_min = 0.045
-	fonte_agua.scale_amount_max = 0.09
-	fonte_agua.color = Color(0.65, 0.9, 1.0, 0.75)
-	fonte_agua.texture = tex_nevoa
-	fonte_agua.position = Vector2(1400, 700)
-	fonte_agua.z_index = 5
-	mundo_no.add_child(fonte_agua)
-
-	camera = Camera2D.new()
-	camera.limit_left = 0
-	camera.limit_top = 0
-	camera.limit_right = int(MUNDO.x)
-	camera.limit_bottom = int(MUNDO.y)
-	camera.position_smoothing_enabled = true
-	camera.position_smoothing_speed = 6.0
-	add_child(camera)
-	camera.make_current()
-	atualizar_jogador_sprite(0.0)
-
-func adicionar_sombra(pai: Node2D, base: Vector2, largura: float) -> Polygon2D:
-	var sombra := Polygon2D.new()
-	var pts := PackedVector2Array()
-	for i in 25:
-		var ang := TAU * i / 24.0
-		pts.append(Vector2(cos(ang) * largura / 2.0, sin(ang) * largura * 0.16))
-	sombra.polygon = pts
-	sombra.color = Color(0, 0, 0, 0.22)
-	sombra.position = base + Vector2(0, 4)
-	sombra.z_index = -1
-	pai.add_child(sombra)
-	return sombra
-
-func adicionar_cenario(arquivo: String, base: Vector2, altura: float, largura_colisao: float) -> void:
-	var t := tex("res://assets/cenario/" + arquivo)
-	var s := Sprite2D.new()
-	s.texture = t
-	var escala := altura / t.get_height()
-	s.scale = Vector2(escala, escala)
-	s.offset = Vector2(0, -t.get_height() / 2.0)
-	s.position = base
-	mundo_no.add_child(s)
-	adicionar_sombra(mundo_no, base, largura_colisao * 1.15)
-	var prof := 70.0
-	colisoes.append(Rect2(base.x - largura_colisao / 2.0, base.y - prof, largura_colisao, prof))
-
-func adicionar_npc(nome: String, arquivo: String, pos: Vector2) -> void:
-	var t := tex("res://assets/npcs/" + arquivo)
-	var s := Sprite2D.new()
-	s.texture = t
-	var escala := 140.0 / t.get_height()
-	s.scale = Vector2(escala, escala)
-	s.offset = Vector2(0, -t.get_height() / 2.0)
-	s.position = pos
-	mundo_no.add_child(s)
-	adicionar_sombra(mundo_no, pos, 84.0)
-	npcs.append({"nome": nome, "pos": pos, "sprite": s})
-	colisoes.append(Rect2(pos.x - 42, pos.y - 48, 84, 52))
-
-func sprite_em(caminho: String, pos: Vector2, altura: float, pai: Node2D) -> Sprite2D:
-	var t := tex(caminho)
-	var sp := Sprite2D.new()
-	sp.texture = t
-	var escala := altura / t.get_height()
-	sp.scale = Vector2(escala, escala)
-	sp.offset = Vector2(0, -t.get_height() / 2.0)
-	sp.position = pos
-	pai.add_child(sp)
-	return sp
-
-func construir_vida() -> void:
-	# --- guardas: Rurik na praca + guarda patrulhando o portao do sul
-	var rurik := sprite_em("res://assets/personagens/guarda-frente-1.png", Vector2(1170, 1160), 168.0, mundo_no)
-	adicionar_sombra(mundo_no, Vector2(1170, 1160), 92.0)
-	npcs.append({"nome": "Capitão Rurik", "pos": Vector2(1170, 1160), "sprite": rurik})
-	colisoes.append(Rect2(1170 - 42, 1160 - 48, 84, 52))
-	var guarda := sprite_em("res://assets/personagens/guarda-direita-2.png", Vector2(1560, 1160), 168.0, mundo_no)
-	var sombra_guarda := adicionar_sombra(mundo_no, Vector2(1560, 1160), 92.0)
-	var guarda_npc := {"nome": "Guarda", "pos": Vector2(1560, 1160), "sprite": guarda,
-		"patrulha": [Vector2(1500, 1160), Vector2(1720, 1160)], "patrulha_t": 0.0, "sombra": sombra_guarda}
-	npcs.append(guarda_npc)
-	# --- animais da vila
-	adicionar_animal("gato", Vector2(1250, 1240), 86.0)
-	adicionar_animal("cao", Vector2(900, 1450), 104.0)
-	adicionar_animal("galinha", Vector2(700, 1500), 88.0)
-	adicionar_animal("galinha", Vector2(2050, 1480), 88.0)
-	adicionar_animal("gato", Vector2(1900, 700), 86.0)
-	# --- arbustos e grama alta cortaveis (vila + floresta)
-	var arbustos := [Vector2(980, 760), Vector2(1830, 760), Vector2(980, 1240), Vector2(1830, 1240),
-		Vector2(640, 1080), Vector2(2180, 1080), Vector2(1180, 1560), Vector2(1640, 1560),
-		Vector2(1120, 2150), Vector2(1700, 2280), Vector2(1080, 2560), Vector2(1760, 2700),
-		Vector2(1160, 2960), Vector2(1680, 3050), Vector2(1250, 2400), Vector2(1580, 2850)]
-	for i in arbustos.size():
-		var arq := "arbusto-cortavel.png" if i % 3 != 2 else "arbusto-flores.png"
-		if i % 3 == 1: arq = "arbusto-cortavel2.png"
-		var sp := sprite_em("res://assets/cenario/" + arq, arbustos[i], 104.0, mundo_no)
-		adicionar_sombra(mundo_no, arbustos[i], 104.0)
-		cortaveis.append({"pos": arbustos[i], "sprite": sp, "cortado": false, "respawn": 0.0,
-			"tex": sp.texture})
-	# --- potes, caixas e barris quebraveis
-	var quebra := [["pote-barro.png", Vector2(860, 620)], ["caixa-madeira.png", Vector2(1980, 640)],
-		["pote-barro.png", Vector2(760, 1400)], ["barril-topo.png", Vector2(2080, 1420)],
-		["caixa-madeira.png", Vector2(1200, 2050)], ["pote-barro.png", Vector2(1760, 2620)],
-		["barril-topo.png", Vector2(1180, 2880)], ["pote-barro.png", Vector2(1560, 3180)]]
-	for q in quebra:
-		var sp2 := sprite_em("res://assets/cenario/" + q[0], q[1], 96.0, mundo_no)
-		adicionar_sombra(mundo_no, q[1], 88.0)
-		quebraveis.append({"pos": q[1], "sprite": sp2, "quebrado": false, "tex": sp2.texture})
-		colisoes.append(Rect2(q[1].x - 36, q[1].y - 40, 72, 44))
-	# --- floresta: arvores densas dos dois lados do caminho
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261223
-	for i in 64:
-		var lado := -1.0 if i % 2 == 0 else 1.0
-		var px := 1400.0 + lado * rng.randf_range(300.0, 1280.0)
-		var py := rng.randf_range(2020.0, 3320.0)
-		var arq2: String = ["pinheiro.png", "arvore-redonda.png", "arvore-florida.png", "arvore-seca-topo.png"][i % 4]
-		adicionar_cenario(arq2, Vector2(px, py), 310.0, 96.0)
-	adicionar_cenario("toco.png", Vector2(1040, 2380), 130.0, 90.0)
-	adicionar_cenario("cogumelos.png", Vector2(1780, 2460), 92.0, 60.0)
-	adicionar_cenario("lenha.png", Vector2(1060, 3060), 120.0, 90.0)
-	adicionar_cenario("horta.png", Vector2(660, 1560), 190.0, 240.0)
-	adicionar_cenario("pedra-pequena.png", Vector2(1860, 2920), 110.0, 90.0)
-	var planta := sprite_em("res://assets/inimigos/planta-carnivora.png", Vector2(1120, 2760), 150.0, mundo_no)
-	adicionar_sombra(mundo_no, Vector2(1120, 2760), 110.0)
-	colisoes.append(Rect2(1120 - 44, 2760 - 46, 88, 50))
-	var planta2 := sprite_em("res://assets/inimigos/planta-carnivora-aberta.png", Vector2(1720, 2160), 150.0, mundo_no)
-	adicionar_sombra(mundo_no, Vector2(1720, 2160), 110.0)
-	colisoes.append(Rect2(1720 - 44, 2160 - 46, 88, 50))
-	# placa do portao do sul
-	adicionar_cenario("placa.png", Vector2(1560, 1960), 130.0, 60.0)
-	# --- inimigos da floresta (os marcados so aparecem nas Cinzas)
-	adicionar_inimigo("geleia", Vector2(1240, 2320), false)
-	adicionar_inimigo("geleia", Vector2(1620, 2580), false)
-	adicionar_inimigo("saqueador", Vector2(1320, 2720), false)
-	adicionar_inimigo("geleia", Vector2(1500, 2960), false)
-	adicionar_inimigo("saqueador", Vector2(1200, 3080), true)
-	adicionar_inimigo("lobo", Vector2(1640, 2880), true)
-	adicionar_inimigo("geleia", Vector2(1400, 2520), true)
-	# --- bau no fim da floresta
-	var bau_sp := sprite_em("res://assets/itens/bau-real-fechado.png", Vector2(1400, 3220), 128.0, mundo_no)
-	adicionar_sombra(mundo_no, Vector2(1400, 3220), 150.0)
-	bau_floresta = {"pos": Vector2(1400, 3220), "sprite": bau_sp, "aberto": false}
-	colisoes.append(Rect2(1400 - 62, 3220 - 54, 124, 58))
-
-func adicionar_animal(tipo: String, pos: Vector2, altura: float) -> void:
-	var frames := {}
-	if tipo == "gato":
-		for dir_nome in ["frente", "costas", "esquerda", "direita"]:
-			frames[dir_nome] = []
-			for i in range(1, 5):
-				frames[dir_nome].append(tex("res://assets/animais/gato-%s-%d.png" % [dir_nome, i]))
-	else:
-		for dir_nome in ["frente", "costas", "esquerda", "direita"]:
-			frames[dir_nome] = [tex("res://assets/animais/%s-%s.png" % [tipo, dir_nome])]
-	var sp := Sprite2D.new()
-	sp.texture = frames["frente"][0]
-	var escala := altura / sp.texture.get_height()
-	sp.scale = Vector2(escala, escala)
-	sp.offset = Vector2(0, -sp.texture.get_height() / 2.0)
-	sp.position = pos
-	mundo_no.add_child(sp)
-	var sombra := adicionar_sombra(mundo_no, pos, altura * 0.9)
-	animais.append({"tipo": tipo, "pos": pos, "casa": pos, "sprite": sp, "sombra": sombra,
-		"frames": frames, "dir": "frente", "alvo": pos, "pausa": randf() * 2.0, "anim": randf() * 4.0,
-		"altura": altura})
-
-func adicionar_inimigo(tipo: String, pos: Vector2, so_cinzas: bool) -> void:
-	var frames: Array = []
-	var n := 3 if tipo == "lobo" else 4
-	for i in range(1, n + 1):
-		frames.append(tex("res://assets/inimigos/%s-%d.png" % [tipo, i]))
-	var altura := 118.0 if tipo == "geleia" else (132.0 if tipo == "lobo" else 146.0)
-	var sp := Sprite2D.new()
-	sp.texture = frames[0]
-	var escala := altura / sp.texture.get_height()
-	sp.scale = Vector2(escala, escala)
-	sp.offset = Vector2(0, -sp.texture.get_height() / 2.0)
-	sp.position = pos
-	mundo_no.add_child(sp)
-	var sombra := adicionar_sombra(mundo_no, pos, altura * 0.95)
-	var hp := 2 if tipo == "geleia" else 3
-	inimigos.append({"tipo": tipo, "pos": pos, "casa": pos, "sprite": sp, "sombra": sombra,
-		"frames": frames, "hp": hp, "hp_max": hp, "so_cinzas": so_cinzas, "vivo": true,
-		"alvo": pos, "pausa": randf() * 2.0, "anim": randf() * 4.0, "dano_cd": 0.0,
-		"flash": 0.0, "altura": altura})
-
-func falas_npc(nome: String) -> Array:
-	match nome:
-		"Bram":
-			return ["Lior! Que bom te ver. O Mestre Eldan saiu antes do amanhecer e não voltou...",
-				"Ele deixou a oficina aberta e os mapas espalhados. Isso não é do feitio dele.",
-				"Se for procurar por ele, leva provisões. E cuidado com as fendas que andam aparecendo."]
-		"Tilda":
-			return ["Senta, Lior. Você está com a cara de quem não dormiu.",
-				"Ontem à noite ouvi sinos vindo da praça, mas não tinha ninguém lá. Só névoa roxa...",
-				"Quando a névoa vem, a vila parece outra. Como um reflexo cansado dela mesma."]
-		"Gorin":
-			return ["Sua lâmina está afiada, garoto. Eu mesmo conferi semana passada.",
-				"O Eldan me pediu uma moldura de bronze pra uma bússola de vidro. Vidro rachado, imagina!",
-				"Ele disse que, se rachasse do jeito certo, dava pra ver o outro lado do Véu."]
-		"Lysa":
-			return ["Não toque nas poções roxas, Lior. Elas reagem ao Vale das Cinzas.",
-				"O Mestre Eldan estudava as fendas há anos. Ele sabia que algo estava se partindo.",
-				"Se a sua bússola brilhar, respire fundo... e aperte o botão dela. Você vai entender."]
-		"Corvin":
-			return ["A guilda registra tudo, Lior. Inclusive o sumiço do cartógrafo-mor.",
-				"Os mapas dele mostravam lugares que não existem no Reino da Luz. Ruas a mais. Portas a mais.",
-				"Encontre o Eldan e a guilda paga o dobro. Traga os mapas e paga o triplo."]
-		"Nara":
-			return ["Fruta fresca, Lior! Colhida hoje cedo, antes da névoa.",
-				"O Pip jura que viu a praça toda cinzenta por um instante. Eu acredito — ele não mente sobre comida nem sobre medo."]
-		"Capitão Rurik":
-			return ["Lior. A Guarda do Palácio patrulha a praça desde o sumiço do cartógrafo-mor.",
-				"Se for sair pelo caminho do sul, vá de lâmina pronta: geleias e saqueadores rondam a floresta.",
-				"E se o céu rachar em roxo... volte para a praça. Nas Cinzas eles ficam mais fortes."]
-		"Guarda":
-			return ["Circulando, Lior. A fonte, a praça, o portão do sul — tudo sob vigia.",
-				"Corte os arbustos e quebre os potes pelo caminho. Sempre cai uma moeda ou um coração."]
-		"Pip":
-			return ["Lior, eu vi! A fonte estava seca, as casas quebradas... e eu estava lá, parado, me olhando!",
-				"Depois piscou e voltou tudo ao normal. Foi a fenda, tenho certeza. Igual às histórias do Mestre Eldan."]
-	return ["..."]
-
-func _draw() -> void:
-	if interior_atual != "":
-		desenhar_interior()
-		return
-	# chão da vila: grama repetida, caminhos de terra e praça
-	var tom := Color(0.62, 0.58, 0.85) if plano_cinzas else Color.WHITE
-	var passo := 512.0
-	var x := 0.0
-	while x < MUNDO.x:
-		var y := 0.0
-		while y < MUNDO.y:
-			var t: Texture2D = tex_flores if int(x / passo + y / passo) % 5 == 0 else tex_grama
-			draw_texture_rect(t, Rect2(x, y, passo, passo), false, tom)
-			y += passo
-		x += passo
-	# caminhos
-	desenhar_terra(Rect2(1310, 0, 180, MUNDO.y), tom)
-	desenhar_terra(Rect2(0, 860, MUNDO.x, 180), tom)
-	desenhar_terra(Rect2(420, 1330, 1960, 150), tom)
-	# floresta ao sul: grama mais funda e caminho de terra ate o bau
-	draw_rect(Rect2(0, 1930, MUNDO.x, MUNDO.y - 1930), Color(0.32, 0.55, 0.3, 0.45) * tom)
-	desenhar_terra(Rect2(1310, 1930, 180, MUNDO.y - 1930), tom)
-	draw_circle(Vector2(1400, 950), 350, Color(0.72, 0.62, 0.48) * tom)
-	draw_arc(Vector2(1400, 950), 350, 0, TAU, 64, Color(0.55, 0.46, 0.34) * tom, 10.0)
-	draw_arc(Vector2(1400, 950), 290, 0, TAU, 64, Color(0.6, 0.5, 0.38) * tom, 6.0)
-
-func desenhar_terra(ret: Rect2, tom: Color) -> void:
-	var passo := 192.0
-	var x := ret.position.x
-	while x < ret.end.x:
-		var y := ret.position.y
-		while y < ret.end.y:
-			var w := minf(passo, ret.end.x - x)
-			var h := minf(passo, ret.end.y - y)
-			draw_texture_rect_region(tex_terra, Rect2(x, y, w, h), Rect2(0, 0, w * 2, h * 2), tom)
-			y += passo
-		x += passo
-
-# ---------------------------------------------------------------- UI
-func estilo_botao(selecionado: bool) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.12, 0.16, 0.24, 0.94) if selecionado else Color(0.06, 0.09, 0.14, 0.90)
-	s.border_color = Color(1.0, 0.84, 0.43) if selecionado else Color(0.71, 0.59, 0.27)
-	s.set_border_width_all(5 if selecionado else 3)
-	s.set_corner_radius_all(22)
-	s.content_margin_left = 24
-	s.content_margin_right = 24
-	return s
-
-func criar_botao(texto: String, tamanho_fonte: int = 44) -> Button:
-	var b := Button.new()
-	b.text = texto
-	b.add_theme_font_override("font", fonte)
-	b.add_theme_font_size_override("font_size", tamanho_fonte)
-	b.add_theme_color_override("font_color", Color(1.0, 0.96, 0.84))
-	b.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.9))
-	b.add_theme_color_override("font_focus_color", Color(1.0, 0.98, 0.9))
-	b.add_theme_color_override("font_disabled_color", Color(0.55, 0.55, 0.55))
-	b.add_theme_stylebox_override("normal", estilo_botao(false))
-	b.add_theme_stylebox_override("hover", estilo_botao(true))
-	b.add_theme_stylebox_override("focus", estilo_botao(true))
-	b.add_theme_stylebox_override("pressed", estilo_botao(true))
-	b.add_theme_stylebox_override("disabled", estilo_botao(false))
-	return b
-
-func criar_rotulo(texto: String, tamanho: int, cor := Color(1, 0.96, 0.84)) -> Label:
-	var l := Label.new()
-	l.text = texto
-	l.add_theme_font_override("font", fonte)
-	l.add_theme_font_size_override("font_size", tamanho)
-	l.add_theme_color_override("font_color", cor)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
-	l.add_theme_constant_override("shadow_offset_x", 3)
-	l.add_theme_constant_override("shadow_offset_y", 3)
-	return l
-
-func fundo_titulo() -> TextureRect:
-	var tr := TextureRect.new()
-	tr.texture = tex("res://assets/ui/titulo.jpg")
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
-	return tr
-
-func construir_ui() -> void:
-	ui = CanvasLayer.new()
-	add_child(ui)
-
-	# véu roxo das Cinzas + flash de troca de plano
-	veu_cinzas = ColorRect.new()
-	veu_cinzas.color = Color(0.32, 0.2, 0.55, 0.16)
-	veu_cinzas.set_anchors_preset(Control.PRESET_FULL_RECT)
-	veu_cinzas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	veu_cinzas.visible = false
-	ui.add_child(veu_cinzas)
-
-	# --- clique para iniciar
-	camada_titulo = Control.new()
-	camada_titulo.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(camada_titulo)
-	camada_titulo.add_child(fundo_titulo())
-	rotulo_toque = criar_rotulo("TOQUE PARA INICIAR", 54, Color(1, 0.91, 0.67))
-	rotulo_toque.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	camada_titulo.add_child(rotulo_toque)
-	var cred_titulo := criar_rotulo("FSV Studio", 30, Color(0.9, 0.92, 0.95, 0.9))
-	cred_titulo.name = "creditos_titulo"
-	camada_titulo.add_child(cred_titulo)
-
-	# --- menu inicial caprichado
-	camada_menu = Control.new()
-	camada_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(camada_menu)
-	camada_menu.add_child(fundo_titulo())
-	var escurecer := ColorRect.new()
-	escurecer.color = Color(0.02, 0.03, 0.06, 0.38)
-	escurecer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	camada_menu.add_child(escurecer)
-	var rotulos := ["NOVO JOGO", "CONTINUAR", "AJUSTES", "SAIR"]
-	for i in rotulos.size():
-		var b := criar_botao(rotulos[i])
-		b.name = "menu_" + str(i)
-		var gema := Polygon2D.new()
-		gema.polygon = PackedVector2Array([Vector2(0, -16), Vector2(13, 0), Vector2(0, 16), Vector2(-13, 0)])
-		gema.color = Color(0.35, 0.9, 0.8)
-		gema.visible = false
-		b.add_child(gema)
-		gemas_menu.append(gema)
-		b.focus_entered.connect(_on_menu_foco.bind(i))
-		b.mouse_entered.connect(_on_menu_foco.bind(i))
-		b.pressed.connect(_on_menu_botao.bind(i))
-		camada_menu.add_child(b)
-		botoes_menu.append(b)
-	botao_continuar = botoes_menu[1]
-	var rodape := criar_rotulo("TECLADO: SETAS + ENTER    GAMEPAD: D-PAD + A    TECLAS EDITAVEIS NOS AJUSTES", 30, Color(0.82, 0.92, 0.88))
-	rodape.name = "rodape_menu"
-	rodape.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	camada_menu.add_child(rodape)
-	var creditos := criar_rotulo("FSV STUDIO — UM JOGO DE FABRÍCIO    " + VERSAO, 28, Color(0.92, 0.9, 0.85, 0.95))
-	creditos.name = "creditos_menu"
-	camada_menu.add_child(creditos)
-
-	# --- ajustes
-	camada_ajustes = Control.new()
-	camada_ajustes.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(camada_ajustes)
-	camada_ajustes.add_child(fundo_titulo())
-	var esc2 := ColorRect.new()
-	esc2.color = Color(0.02, 0.03, 0.06, 0.62)
-	esc2.set_anchors_preset(Control.PRESET_FULL_RECT)
-	camada_ajustes.add_child(esc2)
-	var titulo_aj := criar_rotulo("AJUSTES", 64, Color(1, 0.84, 0.43))
-	titulo_aj.name = "titulo_ajustes"
-	titulo_aj.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	camada_ajustes.add_child(titulo_aj)
-	slider_musica = criar_slider("Volume da música", vol_musica)
-	slider_musica.value_changed.connect(func(v): vol_musica = v; aplicar_volume(); salvar_ajustes())
-	slider_efeitos = criar_slider("Volume dos efeitos", vol_efeitos)
-	slider_efeitos.value_changed.connect(func(v): vol_efeitos = v; salvar_ajustes())
-	check_tela_cheia = CheckBox.new()
-	check_tela_cheia.text = "Tela cheia no PC"
-	check_tela_cheia.button_pressed = tela_cheia
-	check_tela_cheia.add_theme_font_override("font", fonte)
-	check_tela_cheia.add_theme_font_size_override("font_size", 40)
-	check_tela_cheia.add_theme_color_override("font_color", Color(1, 0.96, 0.84))
-	check_tela_cheia.toggled.connect(func(ligado):
-		tela_cheia = ligado
-		salvar_ajustes()
-		if not OS.has_feature("android"):
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if ligado else DisplayServer.WINDOW_MODE_WINDOWED))
-	camada_ajustes.add_child(check_tela_cheia)
-	var btn_teclas := criar_botao("EDITAR TECLAS", 40)
-	btn_teclas.name = "btn_editar_teclas"
-	btn_teclas.pressed.connect(func(): mudar_estado("teclas"))
-	camada_ajustes.add_child(btn_teclas)
-	var btn_voltar_aj := criar_botao("VOLTAR", 40)
-	btn_voltar_aj.name = "btn_voltar_ajustes"
-	btn_voltar_aj.pressed.connect(func(): mudar_estado(estado_anterior if estado_anterior in ["menu", "pausa"] else "menu"))
-	camada_ajustes.add_child(btn_voltar_aj)
-	var cred_aj := criar_rotulo("FSV STUDIO — UM JOGO DE FABRÍCIO", 28, Color(0.9, 0.9, 0.88, 0.9))
-	cred_aj.name = "creditos_ajustes"
-	camada_ajustes.add_child(cred_aj)
-
-	# --- editar teclas
-	camada_teclas = Control.new()
-	camada_teclas.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(camada_teclas)
-	camada_teclas.add_child(fundo_titulo())
-	var esc3 := ColorRect.new()
-	esc3.color = Color(0.02, 0.03, 0.06, 0.68)
-	esc3.set_anchors_preset(Control.PRESET_FULL_RECT)
-	camada_teclas.add_child(esc3)
-	var titulo_tc := criar_rotulo("EDITAR TECLAS", 60, Color(1, 0.84, 0.43))
-	titulo_tc.name = "titulo_teclas"
-	titulo_tc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	camada_teclas.add_child(titulo_tc)
-	var dica_tc := criar_rotulo("Clique numa ação e pressione a nova tecla. Gamepad já vem configurado.", 30, Color(0.85, 0.92, 0.9))
-	dica_tc.name = "dica_teclas"
-	dica_tc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	camada_teclas.add_child(dica_tc)
-	for acao in rotulos_acao.keys():
-		var b := criar_botao("", 36)
-		b.name = "tecla_" + acao
-		b.pressed.connect(_on_capturar_tecla.bind(acao))
-		camada_teclas.add_child(b)
-		botoes_teclas[acao] = b
-	atualizar_botoes_teclas()
-	var btn_voltar_tc := criar_botao("VOLTAR", 40)
-	btn_voltar_tc.name = "btn_voltar_teclas"
-	btn_voltar_tc.pressed.connect(func(): capturando_tecla = ""; atualizar_botoes_teclas(); mudar_estado("ajustes"))
-	camada_teclas.add_child(btn_voltar_tc)
-
-	# --- HUD
-	camada_hud = Control.new()
-	camada_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
-	camada_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.add_child(camada_hud)
-	tex_coracao = tex("res://assets/itens/coracao.png")
-	tex_coracao_metade = tex("res://assets/itens/coracao-metade.png")
-	tex_coracao_vazio = tex("res://assets/itens/coracao-vazio.png")
-	for i in 3:
-		var coracao := TextureRect.new()
-		coracao.texture = tex_coracao
-		coracao.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		coracao.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		camada_hud.add_child(coracao)
-		coracoes.append(coracao)
-	# contadores de moedas e gemas (icones dele)
-	var icone_moeda := TextureRect.new()
-	icone_moeda.name = "icone_moeda"
-	icone_moeda.texture = tex("res://assets/itens/moeda-ouro.png")
-	icone_moeda.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icone_moeda.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	camada_hud.add_child(icone_moeda)
-	rotulo_moedas = criar_rotulo("0", 38, Color(1, 0.88, 0.45))
-	camada_hud.add_child(rotulo_moedas)
-	var icone_gema := TextureRect.new()
-	icone_gema.name = "icone_gema"
-	icone_gema.texture = tex("res://assets/itens/gema-verde.png")
-	icone_gema.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icone_gema.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	camada_hud.add_child(icone_gema)
-	rotulo_gemas = criar_rotulo("0", 38, Color(0.55, 1, 0.7))
-	camada_hud.add_child(rotulo_gemas)
-	# objetivo com painel e margem da borda (legivel sobre qualquer chao)
-	painel_objetivo = Panel.new()
-	var estilo_objetivo := StyleBoxFlat.new()
-	estilo_objetivo.bg_color = Color(0.05, 0.08, 0.14, 0.72)
-	estilo_objetivo.border_color = Color(0.85, 0.66, 0.25, 0.9)
-	estilo_objetivo.set_border_width_all(2)
-	estilo_objetivo.set_corner_radius_all(12)
-	painel_objetivo.add_theme_stylebox_override("panel", estilo_objetivo)
-	camada_hud.add_child(painel_objetivo)
-	rotulo_objetivo = criar_rotulo("", 30, Color(1, 0.95, 0.8))
-	rotulo_objetivo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	camada_hud.add_child(rotulo_objetivo)
-	# placa do nome do lugar
-	rotulo_lugar = criar_rotulo("", 52, Color(1, 0.9, 0.55))
-	rotulo_lugar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rotulo_lugar.modulate.a = 0.0
-	camada_hud.add_child(rotulo_lugar)
-	# minimapa simples (vila em cima, floresta embaixo, bau dourado)
-	minimapa = Panel.new()
-	var estilo_mapa := StyleBoxFlat.new()
-	estilo_mapa.bg_color = Color(0.78, 0.83, 0.56, 0.95)
-	estilo_mapa.border_color = Color(0.85, 0.66, 0.25)
-	estilo_mapa.set_border_width_all(3)
-	estilo_mapa.set_corner_radius_all(12)
-	minimapa.add_theme_stylebox_override("panel", estilo_mapa)
-	camada_hud.add_child(minimapa)
-	var faixa_vila := ColorRect.new()
-	faixa_vila.name = "faixa_vila"
-	faixa_vila.color = Color(0.88, 0.76, 0.48, 1.0)
-	minimapa.add_child(faixa_vila)
-	var faixa_floresta := ColorRect.new()
-	faixa_floresta.name = "faixa_floresta"
-	faixa_floresta.color = Color(0.15, 0.44, 0.2, 1.0)
-	minimapa.add_child(faixa_floresta)
-	var caminho_mapa := ColorRect.new()
-	caminho_mapa.name = "caminho_mapa"
-	caminho_mapa.color = Color(0.72, 0.58, 0.36, 1.0)
-	minimapa.add_child(caminho_mapa)
-	var rotulo_vila_mapa := criar_rotulo("VILA", 19, Color(0.25, 0.18, 0.05))
-	rotulo_vila_mapa.name = "rotulo_vila_mapa"
-	minimapa.add_child(rotulo_vila_mapa)
-	var rotulo_floresta_mapa := criar_rotulo("FLORESTA", 19, Color(0.92, 1, 0.85))
-	rotulo_floresta_mapa.name = "rotulo_floresta_mapa"
-	minimapa.add_child(rotulo_floresta_mapa)
-	minimapa_bau = ColorRect.new()
-	minimapa_bau.color = Color(1, 0.62, 0.05)
-	minimapa.add_child(minimapa_bau)
-	minimapa_jogador = ColorRect.new()
-	minimapa_jogador.color = Color(0.05, 0.75, 1)
-	minimapa.add_child(minimapa_jogador)
-	var pilula := Panel.new()
-	pilula.name = "pilula_plano"
-	var estilo_pilula := StyleBoxFlat.new()
-	estilo_pilula.bg_color = Color(0.05, 0.07, 0.14, 0.78)
-	estilo_pilula.border_color = Color(0.85, 0.66, 0.25)
-	estilo_pilula.set_border_width_all(3)
-	estilo_pilula.set_corner_radius_all(26)
-	pilula.add_theme_stylebox_override("panel", estilo_pilula)
-	camada_hud.add_child(pilula)
-	rotulo_plano = criar_rotulo("LUZ", 40, Color(1, 0.9, 0.55))
-	rotulo_plano.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	camada_hud.add_child(rotulo_plano)
-	var dica_hud := criar_rotulo("Bússola: K / A    Atacar: J / B    Falar: E / X", 26, Color(1, 1, 1, 0.75))
-	dica_hud.name = "dica_hud"
-	camada_hud.add_child(dica_hud)
-
-	# --- diálogo (caixa dourada com plaquinha de nome)
-	camada_dialogo = Control.new()
-	camada_dialogo.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(camada_dialogo)
-	var caixa := Panel.new()
-	caixa.name = "caixa_dialogo"
-	var estilo_caixa := StyleBoxFlat.new()
-	estilo_caixa.bg_color = Color(0.05, 0.08, 0.16, 0.94)
-	estilo_caixa.border_color = Color(0.85, 0.66, 0.25)
-	estilo_caixa.set_border_width_all(5)
-	estilo_caixa.set_corner_radius_all(20)
-	caixa.add_theme_stylebox_override("panel", estilo_caixa)
-	camada_dialogo.add_child(caixa)
-	var plaquinha := Panel.new()
-	plaquinha.name = "plaquinha_nome"
-	var estilo_plaquinha := StyleBoxFlat.new()
-	estilo_plaquinha.bg_color = Color(0.16, 0.11, 0.05, 0.96)
-	estilo_plaquinha.border_color = Color(0.9, 0.7, 0.3)
-	estilo_plaquinha.set_border_width_all(3)
-	estilo_plaquinha.set_corner_radius_all(12)
-	plaquinha.add_theme_stylebox_override("panel", estilo_plaquinha)
-	camada_dialogo.add_child(plaquinha)
-	dialogo_nome_label = criar_rotulo("", 40, Color(1, 0.84, 0.43))
-	camada_dialogo.add_child(dialogo_nome_label)
-	dialogo_texto_label = criar_rotulo("", 38, Color(0.97, 0.96, 0.92))
-	dialogo_texto_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	camada_dialogo.add_child(dialogo_texto_label)
-	dialogo_seta = criar_rotulo("▼", 34, Color(1, 0.84, 0.43))
-	camada_dialogo.add_child(dialogo_seta)
-
-	# --- pausa
-	camada_pausa = Control.new()
-	camada_pausa.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(camada_pausa)
-	var esc4 := ColorRect.new()
-	esc4.color = Color(0.02, 0.03, 0.08, 0.62)
-	esc4.set_anchors_preset(Control.PRESET_FULL_RECT)
-	camada_pausa.add_child(esc4)
-	var titulo_pausa := criar_rotulo("PAUSA", 64, Color(1, 0.84, 0.43))
-	titulo_pausa.name = "titulo_pausa"
-	titulo_pausa.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	camada_pausa.add_child(titulo_pausa)
-	var opcoes_pausa := ["CONTINUAR", "AJUSTES", "SALVAR E VOLTAR AO MENU"]
-	for i in opcoes_pausa.size():
-		var b := criar_botao(opcoes_pausa[i], 40)
-		b.name = "pausa_" + str(i)
-		b.pressed.connect(_on_pausa_botao.bind(i))
-		camada_pausa.add_child(b)
-
-	# --- controles touch DELE: folha dourada que o Fabrício mandou
-	camada_touch = Control.new()
-	camada_touch.set_anchors_preset(Control.PRESET_FULL_RECT)
-	camada_touch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.add_child(camada_touch)
-	var botoes_dele := {
-		"touch_dpad": "btn-dpad.png", "touch_bussola": "btn-a-bussola.png",
-		"touch_atacar": "btn-b-atacar.png", "touch_falar": "btn-x-falar.png",
-		"touch_pausa_touch": "btn-engrenagem.png",
-	}
-	for nome in botoes_dele.keys():
-		var tr := TextureRect.new()
-		tr.name = nome
-		tr.texture = tex("res://assets/ui/" + botoes_dele[nome])
-		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tr.modulate.a = 0.94
-		camada_touch.add_child(tr)
-
-	fade = ColorRect.new()
-	fade.color = Color(0, 0, 0, 0)
-	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.add_child(fade)
-
-	flash = ColorRect.new()
-	flash.color = Color(0.85, 0.75, 1.0, 0.0)
-	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
-	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.add_child(flash)
-	# NENHUM Control pode comer o toque/clique: a entrada e tratada de forma
-	# explicita em _input (toque, mouse, teclado e gamepad). Era isto que
-	# travava a tela "TOQUE PARA INICIAR" no celular na 0.1.0.
-	ignorar_mouse(ui)
-
-func ignorar_mouse(no: Node) -> void:
-	if no is Control:
-		(no as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for filho in no.get_children():
-		ignorar_mouse(filho)
-
-func criar_slider(rotulo: String, valor: float) -> HSlider:
-	var l := criar_rotulo(rotulo, 40)
-	l.name = "rotulo_" + rotulo
-	camada_ajustes.add_child(l)
-	var s := HSlider.new()
-	s.min_value = 0.0
-	s.max_value = 1.0
-	s.step = 0.05
-	s.value = valor
-	s.custom_minimum_size = Vector2(560, 48)
-	camada_ajustes.add_child(s)
-	return s
-
-func pontos_coracao(r: float) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	for i in 33:
-		var t := TAU * i / 32.0
-		var px := 16.0 * pow(sin(t), 3)
-		var py := 13.0 * cos(t) - 5.0 * cos(2 * t) - 2.0 * cos(3 * t) - cos(4 * t)
-		pts.append(Vector2(px, -py) * r / 17.0)
-	return pts
-
-func organizar_ui() -> void:
-	var vp := get_viewport_rect().size
-	var s := vp.y / 1080.0
-	# título
-	rotulo_toque.position = Vector2(vp.x / 2 - 400 * s, vp.y - 170 * s)
-	rotulo_toque.size = Vector2(800 * s, 80 * s)
-	var cred_t: Label = camada_titulo.get_node("creditos_titulo")
-	cred_t.position = Vector2(36 * s, vp.y - 64 * s)
-	# menu
-	for i in botoes_menu.size():
-		var b := botoes_menu[i]
-		b.size = Vector2(640 * s, 92 * s)
-		b.position = Vector2(vp.x / 2 - 320 * s, vp.y * 0.415 + i * 116 * s)
-		gemas_menu[i].position = Vector2(52 * s, 46 * s)
-		gemas_menu[i].scale = Vector2(s, s)
-	var rodape: Label = camada_menu.get_node("rodape_menu")
-	rodape.position = Vector2(vp.x / 2 - 800 * s, vp.y - 66 * s)
-	rodape.size = Vector2(1600 * s, 44 * s)
-	var cred_m: Label = camada_menu.get_node("creditos_menu")
-	cred_m.position = Vector2(36 * s, vp.y - 118 * s)
-	# ajustes
-	var titulo_aj: Label = camada_ajustes.get_node("titulo_ajustes")
-	titulo_aj.position = Vector2(vp.x / 2 - 400 * s, 90 * s)
-	titulo_aj.size = Vector2(800 * s, 90 * s)
-	var y := 300.0 * s
-	for filho in camada_ajustes.get_children():
-		if filho is Label and filho.name.begins_with("rotulo_"):
-			filho.position = Vector2(vp.x / 2 - 560 * s, y)
-			y += 58 * s
-		elif filho is HSlider:
-			filho.position = Vector2(vp.x / 2 - 560 * s, y)
-			filho.size = Vector2(1120 * s, 48 * s)
-			y += 92 * s
-	check_tela_cheia.position = Vector2(vp.x / 2 - 560 * s, y + 10 * s)
-	check_tela_cheia.size = Vector2(700 * s, 64 * s)
-	y += 110 * s
-	var btn_tc: Button = camada_ajustes.get_node("btn_editar_teclas")
-	btn_tc.size = Vector2(640 * s, 88 * s)
-	btn_tc.position = Vector2(vp.x / 2 - 320 * s, y)
-	y += 112 * s
-	var btn_v: Button = camada_ajustes.get_node("btn_voltar_ajustes")
-	btn_v.size = Vector2(640 * s, 88 * s)
-	btn_v.position = Vector2(vp.x / 2 - 320 * s, y)
-	var cred_a: Label = camada_ajustes.get_node("creditos_ajustes")
-	cred_a.position = Vector2(36 * s, vp.y - 64 * s)
-	# teclas
-	var titulo_tc: Label = camada_teclas.get_node("titulo_teclas")
-	titulo_tc.position = Vector2(vp.x / 2 - 500 * s, 56 * s)
-	titulo_tc.size = Vector2(1000 * s, 84 * s)
-	var dica_tc: Label = camada_teclas.get_node("dica_teclas")
-	dica_tc.position = Vector2(vp.x / 2 - 800 * s, 146 * s)
-	dica_tc.size = Vector2(1600 * s, 44 * s)
-	var i := 0
-	for acao in rotulos_acao.keys():
-		var b: Button = botoes_teclas[acao]
-		var coluna := i % 2
-		var linha := i / 2
-		b.size = Vector2(760 * s, 84 * s)
-		b.position = Vector2(vp.x / 2 - 790 * s + coluna * 800 * s, 220 * s + linha * 104 * s)
-		i += 1
-	var btn_vtc: Button = camada_teclas.get_node("btn_voltar_teclas")
-	btn_vtc.size = Vector2(640 * s, 88 * s)
-	btn_vtc.position = Vector2(vp.x / 2 - 320 * s, vp.y - 140 * s)
-	# HUD
-	for j in coracoes.size():
-		coracoes[j].position = Vector2(30 * s + j * 64 * s, 22 * s)
-		coracoes[j].size = Vector2(58 * s, 58 * s)
-	var icone_moeda: TextureRect = camada_hud.get_node("icone_moeda")
-	icone_moeda.position = Vector2(34 * s, 88 * s)
-	icone_moeda.size = Vector2(46 * s, 46 * s)
-	rotulo_moedas.position = Vector2(88 * s, 92 * s)
-	var icone_gema: TextureRect = camada_hud.get_node("icone_gema")
-	icone_gema.position = Vector2(190 * s, 86 * s)
-	icone_gema.size = Vector2(42 * s, 50 * s)
-	rotulo_gemas.position = Vector2(240 * s, 92 * s)
-	painel_objetivo.position = Vector2(26 * s, 138 * s)
-	painel_objetivo.size = Vector2(612 * s, 92 * s)
-	rotulo_objetivo.position = Vector2(48 * s, 150 * s)
-	rotulo_objetivo.size = Vector2(568 * s, 72 * s)
-	rotulo_lugar.position = Vector2(vp.x / 2 - 600 * s, 104 * s)
-	rotulo_lugar.size = Vector2(1200 * s, 70 * s)
-	minimapa.position = Vector2(vp.x - 196 * s, 140 * s)
-	minimapa.size = Vector2(162 * s, 196 * s)
-	var faixa: ColorRect = minimapa.get_node("faixa_floresta")
-	faixa.position = Vector2(6 * s, 6 * s + 184 * s * 1930.0 / MUNDO.y)
-	faixa.size = Vector2(150 * s, 184 * s * (MUNDO.y - 1930.0) / MUNDO.y)
-	var faixa_v: ColorRect = minimapa.get_node("faixa_vila")
-	faixa_v.position = Vector2(6 * s, 6 * s)
-	faixa_v.size = Vector2(150 * s, 184 * s * 1930.0 / MUNDO.y)
-	var caminho_m: ColorRect = minimapa.get_node("caminho_mapa")
-	caminho_m.position = Vector2(6 * s + 150 * s * 1400.0 / MUNDO.x - 4 * s, 6 * s)
-	caminho_m.size = Vector2(8 * s, 184 * s)
-	var rot_v: Label = minimapa.get_node("rotulo_vila_mapa")
-	rot_v.position = Vector2(12 * s, 10 * s)
-	var rot_f: Label = minimapa.get_node("rotulo_floresta_mapa")
-	rot_f.position = Vector2(12 * s, 6 * s + 184 * s * 1930.0 / MUNDO.y + 4 * s)
-	minimapa_bau.size = Vector2(14 * s, 14 * s)
-	minimapa_jogador.size = Vector2(14 * s, 14 * s)
-	minimapa_bau.position = Vector2(6 * s + 150 * s * 1400.0 / MUNDO.x - 7 * s,
-		6 * s + 184 * s * 3220.0 / MUNDO.y - 7 * s)
-	minimapa_jogador.position = Vector2(6 * s + 150 * s * jogador_pos.x / MUNDO.x - 7 * s,
-		6 * s + 184 * s * jogador_pos.y / MUNDO.y - 7 * s)
-	minimapa.visible = interior_atual == ""
-	rotulo_plano.position = Vector2(vp.x / 2 - 200 * s, 26 * s)
-	rotulo_plano.size = Vector2(400 * s, 56 * s)
-	var pilula: Panel = camada_hud.get_node("pilula_plano")
-	pilula.position = Vector2(vp.x / 2 - 150 * s, 18 * s)
-	pilula.size = Vector2(300 * s, 64 * s)
-	var dica_hud: Label = camada_hud.get_node("dica_hud")
-	dica_hud.position = Vector2(36 * s, vp.y - 52 * s)
-	dica_hud.visible = not usar_touch()
-	# diálogo
-	var caixa: Panel = camada_dialogo.get_node("caixa_dialogo")
-	var largura_caixa := minf(vp.x * 0.88, 1680.0 * s)
-	caixa.size = Vector2(largura_caixa, 244 * s)
-	caixa.position = Vector2((vp.x - largura_caixa) / 2.0, vp.y - 244 * s - 34 * s)
-	var plaquinha: Panel = camada_dialogo.get_node("plaquinha_nome")
-	plaquinha.position = caixa.position + Vector2(36 * s, -30 * s)
-	plaquinha.size = Vector2(minf(caixa.size.x - 72 * s, 760 * s), 62 * s)
-	dialogo_nome_label.position = plaquinha.position + Vector2(26 * s, 8 * s)
-	dialogo_nome_label.size = Vector2(plaquinha.size.x - 52 * s, 48 * s)
-	dialogo_texto_label.position = caixa.position + Vector2(44 * s, 52 * s)
-	dialogo_texto_label.size = Vector2(caixa.size.x - 88 * s, 150 * s)
-	dialogo_seta.position = caixa.position + Vector2(caixa.size.x - 76 * s, caixa.size.y - 62 * s)
-	# pausa
-	var titulo_p: Label = camada_pausa.get_node("titulo_pausa")
-	titulo_p.position = Vector2(vp.x / 2 - 400 * s, vp.y * 0.16)
-	titulo_p.size = Vector2(800 * s, 90 * s)
-	for j in 3:
-		var b: Button = camada_pausa.get_node("pausa_" + str(j))
-		b.size = Vector2(760 * s, 92 * s)
-		b.position = Vector2(vp.x / 2 - 380 * s, vp.y * 0.34 + j * 122 * s)
-	# touch: botoes dele, grandes e confortaveis
-	var dpad: TextureRect = camada_touch.get_node("touch_dpad")
-	dpad.size = Vector2(350 * s, 350 * s)
-	dpad.position = Vector2(34 * s, vp.y - 384 * s)
-	var pos_acoes := {
-		"touch_bussola": [Vector2(vp.x - 238 * s, vp.y - 306 * s), 204.0],
-		"touch_atacar": [Vector2(vp.x - 428 * s, vp.y - 216 * s), 182.0],
-		"touch_falar": [Vector2(vp.x - 232 * s, vp.y - 498 * s), 172.0],
-		"touch_pausa_touch": [Vector2(vp.x - 138 * s, 26 * s), 104.0],
-	}
-	for nome in pos_acoes.keys():
-		var tr: TextureRect = camada_touch.get_node(nome)
-		var tam: float = pos_acoes[nome][1] * s
-		tr.size = Vector2(tam, tam)
-		tr.position = pos_acoes[nome][0]
-
-func usar_touch() -> bool:
-	return forcar_touch or OS.has_feature("android") or DisplayServer.is_touchscreen_available()
-
-# ---------------------------------------------------------------- fluxo
-func mudar_estado(novo: String) -> void:
-	if estado in ["menu", "ajustes"] and novo in ["ajustes", "teclas"]:
-		estado_anterior = estado
-	estado = novo
-	tempo_estado = 0.0
-	camada_titulo.visible = novo == "titulo"
-	camada_menu.visible = novo == "menu"
-	camada_ajustes.visible = novo == "ajustes"
-	camada_teclas.visible = novo == "teclas"
-	camada_hud.visible = novo in ["jogo", "dialogo", "pausa"]
-	camada_dialogo.visible = novo == "dialogo"
-	camada_pausa.visible = novo == "pausa"
-	camada_touch.visible = usar_touch() and novo == "jogo"
-	mundo_no.visible = novo in ["jogo", "dialogo", "pausa"] and interior_atual == ""
-	interior_no.visible = novo in ["jogo", "dialogo", "pausa"] and interior_atual != ""
-	neblina.visible = plano_cinzas and (mundo_no.visible or interior_no.visible)
-	polen.visible = not plano_cinzas and interior_atual == "" and novo in ["jogo", "dialogo", "pausa"]
-	if novo in ["jogo", "dialogo"]:
-		get_viewport().gui_release_focus()
-	musica.volume_db = -7.0 if interior_atual != "" else 0.0
-	if novo == "menu":
-		botao_continuar.disabled = not existe_save()
-		botoes_menu[0].grab_focus()
-		_on_menu_foco(0)
-		tocar_musica("menu")
-	elif novo == "titulo":
-		tocar_musica("menu")
-	elif novo in ["jogo", "dialogo", "pausa"]:
-		tocar_musica(musica_da_area())
-	organizar_ui()
-
-func tocar_musica(qual: String) -> void:
-	if tocando_musica == qual and musica.playing:
-		return
-	tocando_musica = qual
-	var caminhos := {"menu": "menu-tema", "vila": "vila", "floresta": "floresta", "batalha": "batalha"}
-	var caminho: String = "res://assets/audio/" + caminhos.get(qual, "vila") + ".ogg"
-	var stream: AudioStreamOggVorbis = load(caminho)
-	if stream:
-		stream.loop = true
-		musica.stream = stream
-		musica.pitch_scale = 0.86 if (qual in ["vila", "floresta"] and plano_cinzas) else 1.0
-		musica.play()
-
-func musica_da_area() -> String:
-	if interior_atual != "":
-		return "vila"
-	if area_atual == "floresta":
-		for ini in inimigos:
-			if ini.vivo and (not ini.so_cinzas or plano_cinzas) and jogador_pos.distance_to(ini.pos) < 560.0:
-				return "batalha"
-		return "floresta"
-	return "vila"
-
-func _on_menu_foco(indice: int) -> void:
-	for i in gemas_menu.size():
-		gemas_menu[i].visible = i == indice and not botoes_menu[i].disabled
-
-func _on_menu_botao(indice: int) -> void:
-	match indice:
-		0: entrar_vila(false)
-		1: entrar_vila(true)
-		2: mudar_estado("ajustes")
-		3: get_tree().quit()
-
-func _on_pausa_botao(indice: int) -> void:
-	match indice:
-		0: mudar_estado("jogo")
-		1:
-			estado_anterior = "pausa"
-			mudar_estado("ajustes")
-		2:
-			salvar_jogo()
-			mudar_estado("menu")
-
-func _on_capturar_tecla(acao: String) -> void:
-	capturando_tecla = acao
-	atualizar_botoes_teclas()
-
-func atualizar_botoes_teclas() -> void:
-	for acao in rotulos_acao.keys():
-		var b: Button = botoes_teclas[acao]
-		if capturando_tecla == acao:
-			b.text = rotulos_acao[acao] + ":  pressione uma tecla..."
-		else:
-			b.text = rotulos_acao[acao] + ":  " + OS.get_keycode_string(teclas[acao])
-
-func _on_touch_acao(acao: String) -> void:
-	match acao:
-		"bussola":
-			if estado == "jogo": alternar_plano()
-		"atacar":
-			if estado == "jogo": iniciar_ataque()
-			elif estado == "dialogo": avancar_dialogo()
-		"falar":
-			if estado == "jogo": tentar_falar()
-			elif estado == "dialogo": avancar_dialogo()
-		"pausa_touch":
-			if estado == "jogo": mudar_estado("pausa")
-			elif estado == "pausa": mudar_estado("jogo")
-
-func entrar_vila(continuar: bool) -> void:
-	plano_cinzas = false
-	interior_atual = ""
-	jogador_pos = Vector2(1400, 1280)
-	direcao = "frente"
-	vida = vida_max
+func novo_jogo() -> void:
+	vida = 6
+	vida_max = 6
 	moedas = 0
 	gemas = 0
-	objetivo = 0
-	invencivel = 0.0
-	area_atual = "vila"
-	reiniciar_entidades()
-	var interior_salvo := ""
-	if continuar:
-		var cfg := ConfigFile.new()
-		if cfg.load("user://save.cfg") == OK:
-			jogador_pos = Vector2(cfg.get_value("jogo", "pos_x", 1400), cfg.get_value("jogo", "pos_y", 1280))
-			plano_cinzas = cfg.get_value("jogo", "cinzas", false)
-			interior_salvo = cfg.get_value("jogo", "interior", "")
-			vida = clampi(cfg.get_value("jogo", "vida", vida_max), 1, vida_max)
-			moedas = cfg.get_value("jogo", "moedas", 0)
-			gemas = cfg.get_value("jogo", "gemas", 0)
-			objetivo = cfg.get_value("jogo", "objetivo", 0)
-			if cfg.get_value("jogo", "bau_aberto", false):
-				bau_floresta.aberto = true
-				bau_floresta.sprite.texture = tex("res://assets/itens/bau-real-aberto-tesouro.png")
-	area_atual = "floresta" if jogador_pos.y > 1980.0 else "vila"
-	if interior_salvo != "":
-		construir_interior(interior_salvo)
-		interior_atual = interior_salvo
-		reparentar_jogador(interior_no)
-		ajustar_camera_interior()
-	else:
-		reparentar_jogador(mundo_no)
-		ajustar_camera_vila()
-	aplicar_plano(false)
-	mudar_estado("jogo")
-	camera.position = jogador_pos if interior_atual == "" else Vector2(960, 590)
-	camera.reset_smoothing()
-	atualizar_jogador_sprite(0.0)
-	atualizar_hud()
-	mostrar_lugar("Floresta de Aethel" if area_atual == "floresta" else "Vila de Aethel")
+	chaves = 0
+	chave_chefe = false
+	tem_bussola = false
+	tem_luvas = false
+	plano_cinzas = false
+	tempo_jogo = 0.0
+	flags = {}
+	objetivo = "Fale com os moradores da vila"
+	checkpoint = {"area": "vila", "pos": Vector2(1408, 1088), "cinzas": false}
+	entrar_area("vila", Vector2(1408, 1088))
+	salvar_jogo()
 
-func reparentar_jogador(pai: Node2D) -> void:
-	if jogador.get_parent() != pai:
-		jogador.get_parent().remove_child(jogador)
-		pai.add_child(jogador)
+# ---------------------------------------------------------------- areas
+func obj(textura: String, x: float, y: float, altura: float, col_largura := 0.0, mundo := "ambos") -> void:
+	var coll := Rect2()
+	if col_largura > 0.0:
+		coll = Rect2(x - col_largura / 2.0, y - 34.0, col_largura, 40.0)
+	objetos.append({"tex": textura, "pos": Vector2(x, y), "h": altura, "coll": coll, "mundo": mundo})
 
-func ajustar_camera_vila() -> void:
-	camera.zoom = Vector2.ONE
-	camera.limit_left = 0
-	camera.limit_top = 0
-	camera.limit_right = int(MUNDO.x)
-	camera.limit_bottom = int(MUNDO.y)
+func solido_tiles(x: float, y: float, w: float, h: float, mundo := "ambos") -> void:
+	solidos.append({"rect": Rect2(x * T, y * T, w * T, h * T), "mundo": mundo})
 
-func ajustar_camera_interior() -> void:
-	camera.zoom = Vector2(1.3, 1.3)
-	camera.limit_left = 0
-	camera.limit_top = 0
-	camera.limit_right = 1920
-	camera.limit_bottom = 1080
+func arvores_borda(w: int, h: int, aberturas: Array, seca := false) -> void:
+	for x in w:
+		for y in [0, 1, h - 2, h - 1]:
+			if Vector2i(x, y) in aberturas:
+				continue
+			var t := "cenario/arvore-seca.png" if seca else ("cenario/pinheiro.png" if (x + y) % 3 == 0 else "cenario/arvore-redonda.png")
+			obj(t, x * T + 32, y * T + 58, 150)
+	for y in h:
+		for x in [0, 1, w - 2, w - 1]:
+			if Vector2i(x, y) in aberturas:
+				continue
+			var t := "cenario/arvore-seca.png" if seca else ("cenario/pinheiro.png" if (x + y) % 3 == 1 else "cenario/arvore-redonda.png")
+			obj(t, x * T + 32, y * T + 58, 150)
+	solido_tiles(0, 0, w, 2)
+	solido_tiles(0, h - 2, w, 2)
+	solido_tiles(0, 0, 2, h)
+	solido_tiles(w - 2, 0, 2, h)
 
-func alternar_plano(sem_flash := false) -> void:
-	plano_cinzas = not plano_cinzas
-	aplicar_plano(not sem_flash)
-
-func aplicar_plano(com_flash: bool) -> void:
-	modulacao.color = Color(0.58, 0.52, 0.8) if plano_cinzas else Color.WHITE
-	veu_cinzas.visible = plano_cinzas
-	neblina.visible = plano_cinzas and estado in ["jogo", "dialogo", "pausa"]
-	polen.visible = not plano_cinzas and interior_atual == "" and estado in ["jogo", "dialogo", "pausa"]
-	for ini in inimigos:
-		var ativo: bool = ini.vivo and (not ini.so_cinzas or plano_cinzas)
-		ini.sprite.visible = ativo
-		ini.sombra.visible = ativo
-	rotulo_plano.text = "CINZAS" if plano_cinzas else "LUZ"
-	rotulo_plano.add_theme_color_override("font_color",
-		Color(0.82, 0.72, 1.0) if plano_cinzas else Color(1, 0.9, 0.55))
-	musica.pitch_scale = 0.86 if plano_cinzas else 1.0
-	for m in moveis_int:
-		if m.arruinado != null:
-			m.normal.visible = not plano_cinzas
-			m.arruinado.visible = plano_cinzas
-		else:
-			m.normal.modulate = Color(0.62, 0.58, 0.85) if plano_cinzas else Color.WHITE
-	for npc in npcs_int:
-		npc.sprite.modulate = Color(0.8, 0.78, 1.0, 0.72) if plano_cinzas else Color.WHITE
-	queue_redraw()
-	if com_flash:
-		flash.color = Color(0.62, 0.45, 1.0, 0.34) if plano_cinzas else Color(1.0, 0.9, 0.6, 0.3)
-		var tw := create_tween()
-		tw.tween_property(flash, "color:a", 0.0, 0.24)
-
-func iniciar_dialogo(nome: String, falas: Array) -> void:
-	dialogo_nome = nome
-	dialogo_falas = falas
-	dialogo_indice = 0
-	mudar_estado("dialogo")
-	mostrar_fala()
-
-func mostrar_fala() -> void:
-	dialogo_nome_label.text = dialogo_nome
-	dialogo_texto_label.text = dialogo_falas[dialogo_indice]
-
-func avancar_dialogo() -> void:
-	dialogo_indice += 1
-	if dialogo_indice >= dialogo_falas.size():
-		if objetivo == 0 and dialogo_nome != "Placa da praça":
-			objetivo = 1
-		elif objetivo == 1 and dialogo_nome.begins_with("Escrivaninha"):
-			objetivo = 2
-		atualizar_hud()
-		mudar_estado("jogo")
-	else:
-		mostrar_fala()
-
-func tentar_falar() -> void:
-	var melhor: Dictionary = {}
-	var melhor_dist := 170.0
-	var lista_npcs: Array = npcs_int if interior_atual != "" else npcs
-	for npc in lista_npcs:
-		var d := jogador_pos.distance_to(npc.pos)
-		if d < melhor_dist:
-			melhor_dist = d
-			melhor = npc
-	if not melhor.is_empty():
-		var titulos := {
-			"Bram": "Bram — Loja Geral", "Tilda": "Tilda — Taverna e Estalagem",
-			"Gorin": "Gorin — Ferreiro", "Lysa": "Lysa — Loja de Poções",
-			"Corvin": "Corvin — Banco e Guilda", "Nara": "Nara — Feirante",
-			"Pip": "Pip — Feirante",
-		}
-		iniciar_dialogo(titulos.get(melhor.nome, melhor.nome), falas_npc(melhor.nome))
-	elif interior_atual != "" and not interagivel_int.is_empty() and jogador_pos.distance_to(interagivel_int.pos) < 190.0:
-		iniciar_dialogo(interagivel_int.titulo, interagivel_int.falas)
-	elif interior_atual == "" and not bau_floresta.is_empty() and jogador_pos.distance_to(bau_floresta.pos) < 190.0:
-		if bau_floresta.aberto:
-			iniciar_dialogo("Baú da floresta", ["Vazio. A pista do Mestre Eldan já está com você, Lior."])
-		else:
-			bau_floresta.aberto = true
-			bau_floresta.sprite.texture = tex("res://assets/itens/bau-real-aberto-tesouro.png")
-			moedas += 50
-			gemas += 3
-			if objetivo <= 3:
-				objetivo = 4
-			atualizar_hud()
-			salvar_jogo()
-			iniciar_dialogo("Baú da floresta", [
-				"Dentro do baú: 50 moedas, 3 gemas... e um pergaminho com a letra do Mestre Eldan.",
-				"\"Se você leu isto, a fenda já me levou. Siga a bússola rachada até o Santuário da Terra. Não confie no reflexo que sorri.\""])
-	elif interior_atual == "" and jogador_pos.distance_to(Vector2(1560, 1960)) < 180.0:
-		iniciar_dialogo("Placa do caminho do sul", [
-			"\"Floresta de Aethel. Geleias e saqueadores à frente. Nas Cinzas, piores.\"",
-			"Corte arbustos, quebre potes e cuide dos corações, Lior."])
-	elif interior_atual == "" and jogador_pos.distance_to(Vector2(1520, 1370)) < 170.0:
-		iniciar_dialogo("Placa da praça", [
-			"\"Vila de Aethel — praça da fonte. Oficina do cartógrafo-mor ao noroeste.\"",
-			"Andar: setas, WASD, D-pad ou analógico. Bússola: K ou botão A. Atacar: J ou botão B. Falar: E ou botão X."])
-
-func iniciar_ataque() -> void:
-	if atacando <= 0.0:
-		atacando = 0.36
-		tempo_anim = 0.0
-		aplicar_golpe()
-
-func vetor_direcao() -> Vector2:
-	match direcao:
-		"frente": return Vector2(0, 1)
-		"costas": return Vector2(0, -1)
-		"esquerda": return Vector2(-1, 0)
-		_: return Vector2(1, 0)
-
-func aplicar_golpe() -> void:
-	if interior_atual != "":
-		return
-	var centro := jogador_pos + vetor_direcao() * 78.0
-	for c in cortaveis:
-		if not c.cortado and centro.distance_to(c.pos) < 96.0:
-			c.cortado = true
-			c.respawn = 26.0
-			c.sprite.texture = tex("res://assets/cenario/arbusto-cortado.png")
-			soltar_drop(c.pos)
-	for q in quebraveis:
-		if not q.quebrado and centro.distance_to(q.pos) < 96.0:
-			q.quebrado = true
-			q.sprite.texture = tex("res://assets/cenario/barril-quebrado.png")
-			q.sprite.modulate = Color(0.85, 0.8, 0.75)
-			soltar_drop(q.pos)
-			soltar_drop(q.pos + Vector2(36, 10))
-	for ini in inimigos:
-		if ini.vivo and (not ini.so_cinzas or plano_cinzas) and centro.distance_to(ini.pos) < 112.0:
-			ini.hp -= 1
-			ini.flash = 0.18
-			ini.pos += vetor_direcao() * 64.0
-			if ini.hp <= 0:
-				ini.vivo = false
-				ini.sprite.visible = false
-				ini.sombra.visible = false
-				soltar_drop(ini.pos)
-				soltar_drop(ini.pos + Vector2(-34, 14))
-				if randf() < 0.45:
-					criar_coletavel("coracao", ini.pos + Vector2(34, 14))
-
-func soltar_drop(pos: Vector2) -> void:
-	var r := randf()
-	if r < 0.42:
-		criar_coletavel("moeda", pos)
-	elif r < 0.62:
-		criar_coletavel("gema", pos)
-	elif r < 0.78:
-		criar_coletavel("coracao", pos)
-
-func criar_coletavel(tipo: String, pos: Vector2) -> void:
-	var arq: String = {"moeda": "moeda-ouro.png", "gema": "gema-verde.png", "coracao": "coracao.png"}[tipo]
-	var sp := sprite_em("res://assets/itens/" + arq, pos, 52.0, mundo_no)
-	sp.z_index = 3
-	coletaveis.append({"tipo": tipo, "pos": pos, "sprite": sp, "tempo": randf() * 6.0})
-
-func reiniciar_entidades() -> void:
-	for ini in inimigos:
-		ini.hp = ini.hp_max + (1 if plano_cinzas else 0)
-		ini.vivo = true
-		ini.pos = ini.casa
-		ini.sprite.position = ini.pos
-	for c in cortaveis:
-		c.cortado = false
-		c.sprite.texture = c.tex
-	for q in quebraveis:
-		q.quebrado = false
-		q.sprite.texture = q.tex
-		q.sprite.modulate = Color.WHITE
-	for col in coletaveis:
-		col.sprite.queue_free()
+func entrar_area(nova: String, destino: Vector2) -> void:
+	area = nova
+	pos = destino
+	projeteis.clear()
 	coletaveis.clear()
-	if not bau_floresta.is_empty():
-		bau_floresta.aberto = false
-		bau_floresta.sprite.texture = tex("res://assets/itens/bau-real-fechado.png")
-
-func atualizar_hud() -> void:
-	if coracoes.is_empty():
-		return
-	for i in coracoes.size():
-		var restante := vida - i * 2
-		coracoes[i].texture = tex_coracao if restante >= 2 else (tex_coracao_metade if restante == 1 else tex_coracao_vazio)
-	rotulo_moedas.text = str(moedas)
-	rotulo_gemas.text = str(gemas)
-	var textos := ["Objetivo: fale com os moradores da vila",
-		"Objetivo: investigue a oficina do Mestre Eldan",
-		"Objetivo: siga o caminho ao sul, para a floresta",
-		"Objetivo: abra o baú no fim da floresta",
-		"Objetivo: leve a pista ao Santuário da Terra"]
-	rotulo_objetivo.text = textos[clampi(objetivo, 0, textos.size() - 1)]
+	construir_area()
+	camera = pos
+	tocar_musica(musica_da_area())
+	mostrar_lugar(area_dados.get("nome", ""))
+	queue_redraw()
 
 func mostrar_lugar(nome: String) -> void:
-	if rotulo_lugar:
-		rotulo_lugar.text = nome
-		rotulo_lugar.modulate.a = 1.0
-		lugar_tempo = 2.6
+	if nome != "":
+		lugar_nome = nome
+		lugar_t = 3.2
 
-# ---------------------------------------------------------------- entrada
-# Entrada explicita: toque (multitoque), mouse, teclado e gamepad.
-# Nada passa por _unhandled_input nem por gui_input dos Controls — era o
-# Control de tela cheia com mouse_filter STOP que comia o toque na 0.1.0.
-func _input(event: InputEvent) -> void:
-	if capturando_tecla != "":
-		if event is InputEventKey and event.pressed and not event.echo:
-			if event.keycode != KEY_ESCAPE:
-				teclas[capturando_tecla] = event.physical_keycode
-				configurar_entrada()
-				salvar_ajustes()
-			capturando_tecla = ""
-			atualizar_botoes_teclas()
-		return
-	if event is InputEventScreenTouch:
-		if event.pressed:
-			pressionar_em(event.position, event.index)
-		else:
-			soltar_toque(event.index)
-		return
-	if event is InputEventScreenDrag:
-		arrastar_em(event.position, event.index)
-		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
-			pressionar_em(event.position, -1)
-		else:
-			soltar_toque(-1)
-		return
-	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
-		arrastar_em(event.position, -1)
-		return
-	if estado == "titulo":
-		if (event is InputEventKey and event.pressed) or (event is InputEventJoypadButton and event.pressed):
-			if tempo_estado > 0.2:
-				mudar_estado("menu")
-		return
-	if estado == "dialogo":
-		if event.is_action_pressed("falar") or event.is_action_pressed("atacar"):
-			avancar_dialogo()
-		return
-	if estado == "jogo":
-		if event.is_action_pressed("pausa"):
-			mudar_estado("pausa")
-		elif event.is_action_pressed("bussola"):
-			alternar_plano()
-		elif event.is_action_pressed("atacar"):
-			iniciar_ataque()
-		elif event.is_action_pressed("falar"):
-			tentar_falar()
-	elif estado == "pausa":
-		if event.is_action_pressed("pausa"):
-			mudar_estado("jogo")
-	elif estado in ["ajustes", "teclas"]:
-		if event.is_action_pressed("pausa"):
-			mudar_estado("ajustes" if estado == "teclas" else (estado_anterior if estado_anterior in ["menu", "pausa"] else "menu"))
+func mostrar_aviso(texto: String) -> void:
+	aviso = texto
+	aviso_t = 2.6
 
-func camada_atual() -> Control:
-	match estado:
-		"menu": return camada_menu
-		"ajustes": return camada_ajustes
-		"teclas": return camada_teclas
-		"pausa": return camada_pausa
-	return null
+func construir_area() -> void:
+	objetos.clear()
+	solidos.clear()
+	npcs.clear()
+	animais.clear()
+	inimigos.clear()
+	blocos.clear()
+	baus.clear()
+	portas.clear()
+	interruptores.clear()
+	placas.clear()
+	saidas.clear()
+	espinhos.clear()
+	aguas.clear()
+	chefe_ativo = false
+	chefe = {}
+	match area:
+		"vila": construir_vila()
+		"floresta": construir_floresta()
+		"s1", "s2", "s3", "s4", "s5", "s6", "s7": construir_santuario(area)
+		_: construir_interior(area)
+	gerar_inimigos()
 
-func pressionar_em(pos: Vector2, indice: int) -> void:
-	if transicao:
-		return
-	if estado == "titulo":
-		if tempo_estado > 0.2:
-			mudar_estado("menu")
-		return
-	if estado == "dialogo":
-		avancar_dialogo()
-		return
-	if estado == "jogo":
-		# botoes touch DELE (multitoque: cada dedo com seu indice)
-		if camada_touch.visible:
-			var dpad: TextureRect = camada_touch.get_node("touch_dpad")
-			if dpad.get_global_rect().grow(26).has_point(pos):
-				var dir_nome := direcao_do_dpad(pos)
-				if dir_nome != "":
-					toques_ativos[indice] = dir_nome
-					touch_flags[dir_nome] = true
-					dpad.modulate = Color(1.12, 1.08, 0.95, 1.0)
-					return
-			for nome in ["touch_bussola", "touch_atacar", "touch_falar", "touch_pausa_touch"]:
-				var tr: TextureRect = camada_touch.get_node(nome)
-				if tr.get_global_rect().grow(10).has_point(pos):
-					var acao: String = nome.trim_prefix("touch_")
-					toques_ativos[indice] = acao
-					tr.modulate = Color(1.15, 1.1, 0.95, 1.0)
-					_on_touch_acao(acao)
-					return
-		return
-	# menu / ajustes / teclas / pausa: botoes tocaveis de verdade
-	var camada := camada_atual()
-	if camada == null:
-		return
-	if estado == "ajustes":
-		for slider in [slider_musica, slider_efeitos]:
-			if slider.get_global_rect().grow(14).has_point(pos):
-				arrastando_slider = slider
-				ajustar_slider(slider, pos)
-				return
-		if check_tela_cheia.get_global_rect().grow(10).has_point(pos):
-			check_tela_cheia.button_pressed = not check_tela_cheia.button_pressed
-			return
-	for filho in camada.get_children():
-		if filho is Button and not filho.disabled and filho.get_global_rect().has_point(pos):
-			if estado == "menu":
-				_on_menu_foco(botoes_menu.find(filho))
-			filho.grab_focus()
-			filho.pressed.emit()
-			return
+func npc(nome: String, prefixo: String, x: float, y: float, falas: String) -> void:
+	npcs.append({"nome": nome, "prefixo": prefixo, "pos": Vector2(x, y), "casa": Vector2(x, y),
+		"falas": falas, "dir": Vector2.DOWN, "t": randf() * 3.0, "alvo": Vector2(x, y), "espera": randf() * 2.0, "andando": false})
 
-func arrastar_em(pos: Vector2, indice: int) -> void:
-	if arrastando_slider != null:
-		ajustar_slider(arrastando_slider, pos)
-		return
-	# deslizar o dedo pelo direcional dourado muda a direcao sem soltar
-	if estado == "jogo" and toques_ativos.has(indice) and toques_ativos[indice] in touch_flags:
-		var nova := direcao_do_dpad(pos)
-		if nova != "" and nova != toques_ativos[indice]:
-			touch_flags[toques_ativos[indice]] = false
-			toques_ativos[indice] = nova
-			touch_flags[nova] = true
+func animal(tipo: String, x: float, y: float) -> void:
+	animais.append({"tipo": tipo, "pos": Vector2(x, y), "casa": Vector2(x, y), "dir": Vector2.DOWN,
+		"t": randf() * 3.0, "alvo": Vector2(x, y), "espera": randf() * 2.0, "andando": false})
 
-func ajustar_slider(slider: HSlider, pos: Vector2) -> void:
-	var ret := slider.get_global_rect()
-	slider.value = clampf((pos.x - ret.position.x) / ret.size.x, 0.0, 1.0)
+func bau(id: String, x: float, y: float, conteudo: String, textura := "itens/bau-madeira-fechado.png") -> void:
+	baus.append({"id": id, "pos": Vector2(x, y), "conteudo": conteudo, "tex": textura,
+		"aberto": flags.get(id, false), "anim": 0.0})
 
-func direcao_do_dpad(pos: Vector2) -> String:
-	var dpad: TextureRect = camada_touch.get_node("touch_dpad")
-	var centro := dpad.get_global_rect().get_center()
-	var d := pos - centro
-	if d.length() < dpad.size.x * 0.14:
-		return ""
-	if absf(d.x) > absf(d.y):
-		return "direita" if d.x > 0 else "esquerda"
-	return "baixo" if d.y > 0 else "cima"
+func placa(x: float, y: float, titulo: String, texto: String) -> void:
+	placas.append({"pos": Vector2(x, y), "titulo": titulo, "texto": texto})
+	obj("cenario/placa.png", x, y, 74, 44)
 
-func soltar_toque(indice: int) -> void:
-	arrastando_slider = null
-	if toques_ativos.has(indice):
-		var acao: String = toques_ativos[indice]
-		if acao in touch_flags:
-			touch_flags[acao] = false
-			var dpad: TextureRect = camada_touch.get_node_or_null("touch_dpad")
-			if dpad:
-				dpad.modulate = Color(1, 1, 1, 0.94)
-		else:
-			var tr: TextureRect = camada_touch.get_node_or_null("touch_" + acao)
-			if tr:
-				tr.modulate = Color(1, 1, 1, 0.94)
-		toques_ativos.erase(indice)
+func construir_vila() -> void:
+	area_dados = {"nome": "Vila de Aethel", "w": 44, "h": 30, "chao": "grama"}
+	var aberturas: Array = []
+	for x in range(20, 24):
+		aberturas.append(Vector2i(x, 28))
+		aberturas.append(Vector2i(x, 29))
+	arvores_borda(44, 30, aberturas)
+	# casas (4 + oficina do mestre)
+	obj("cenario/oficina-eldan.png", 8 * T, 8.2 * T, 330, 380)
+	obj("cenario/casa-telha.png", 16 * T, 7.6 * T, 300, 330)
+	obj("cenario/loja-geral.png", 29 * T, 7.8 * T, 320, 420)
+	obj("cenario/casa-palha.png", 36.5 * T, 9 * T, 300, 330)
+	obj("cenario/loja-pocoes.png", 8 * T, 20 * T, 310, 400)
+	obj("cenario/taverna.png", 36 * T, 20 * T, 330, 420)
+	obj("cenario/ferreiro.png", 29 * T, 21 * T, 300, 420)
+	obj("cenario/guilda.png", 16 * T, 21 * T, 300, 380)
+	# fonte da praca
+	obj("cenario/fonte.png", 22 * T, 15.4 * T, 300, 300)
+	# bancas, bancos, horta, barris
+	obj("cenario/banca-frutas.png", 18.6 * T, 13.2 * T, 150, 150)
+	obj("cenario/banca-peixe.png", 25.6 * T, 13.2 * T, 150, 150)
+	obj("cenario/banco.png", 19.4 * T, 17.6 * T, 70, 110)
+	obj("cenario/banco.png", 24.8 * T, 17.6 * T, 70, 110)
+	obj("cenario/horta.png", 12.5 * T, 12 * T, 130, 170)
+	obj("cenario/barril.png", 30.8 * T, 10.4 * T, 84, 56)
+	obj("cenario/caixa-madeira.png", 14.2 * T, 10.2 * T, 76, 62)
+	obj("cenario/pote-barro.png", 34.6 * T, 17.4 * T, 66, 46)
+	for p in [Vector2(5, 13), Vector2(12, 16), Vector2(33, 14), Vector2(39, 16), Vector2(6, 24), Vector2(38, 25), Vector2(13, 25), Vector2(31, 25)]:
+		obj("cenario/arvore-florida.png" if int(p.x) % 2 == 0 else "cenario/arvore-redonda.png", p.x * T, p.y * T, 175, 52)
+	for p in [Vector2(10, 15), Vector2(34, 12), Vector2(15, 18), Vector2(28, 18), Vector2(20, 23), Vector2(25, 24)]:
+		obj("cenario/arbusto-flores.png", p.x * T, p.y * T, 72, 54)
+	# arvores secas extras nas Cinzas (bloqueiam atalhos)
+	obj("cenario/arvore-seca.png", 22 * T, 20.5 * T, 190, 60, "cinzas")
+	obj("cenario/arvore-seca.png", 18 * T, 10.5 * T, 190, 60, "cinzas")
+	placa(22 * T, 18.6 * T, "Praça da Vila", "Vila de Aethel. Ao sul fica a Floresta dos Sinos. O Santuário da Terra dorme além das árvores.")
+	placa(21.2 * T, 26.4 * T, "Caminho do Sul", "Floresta dos Sinos ao sul. Cuidado com saqueadores e geleias de cinzas.")
+	placa(8 * T, 9.6 * T, "Oficina do Mestre Eldan", "Cartógrafo-mor de Aethel. Fechado desde o desaparecimento do mestre.")
+	npc("Bram", "npc-dono-loja-geral", 27.4 * T, 11.6 * T, "bram")
+	npc("Tilda", "npc-taverneiro", 34.4 * T, 16.8 * T, "tilda")
+	npc("Gorin", "npc-ferreiro", 27.6 * T, 18.2 * T, "gorin")
+	npc("Capitão Rurik", "guarda", 24.6 * T, 16.4 * T, "rurik")
+	animal("gato", 20 * T, 16.8 * T)
+	animal("galinha", 17 * T, 15 * T)
+	animal("cao", 26 * T, 20 * T)
+	# portas dos interiores
+	saidas.append({"rect": Rect2(7.5 * T, 8.0 * T, 64, 40), "para": "int-oficina", "pos": Vector2(12 * T, 11.6 * T), "nome": "Oficina de Eldan"})
+	saidas.append({"rect": Rect2(28.5 * T, 7.6 * T, 64, 40), "para": "int-loja", "pos": Vector2(12 * T, 11.6 * T), "nome": "Loja do Bram"})
+	saidas.append({"rect": Rect2(7.5 * T, 19.8 * T, 64, 40), "para": "int-pocoes", "pos": Vector2(12 * T, 11.6 * T), "nome": "Poções da Lysa"})
+	saidas.append({"rect": Rect2(35.5 * T, 19.8 * T, 64, 40), "para": "int-taverna", "pos": Vector2(12 * T, 11.6 * T), "nome": "Taverna da Tilda"})
+	saidas.append({"rect": Rect2(20 * T, 29.2 * T, 4 * T, 60), "para": "floresta", "pos": Vector2(22 * T, 3.4 * T), "nome": "Floresta dos Sinos"})
 
-func vetor_movimento() -> Vector2:
-	var v := Vector2.ZERO
-	if Input.is_action_pressed("esquerda") or touch_flags.esquerda: v.x -= 1
-	if Input.is_action_pressed("direita") or touch_flags.direita: v.x += 1
-	if Input.is_action_pressed("cima") or touch_flags.cima: v.y -= 1
-	if Input.is_action_pressed("baixo") or touch_flags.baixo: v.y += 1
-	# analógico esquerdo do gamepad
-	var eixo := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
-	if eixo.length() > 0.28:
-		v += eixo
-	return v.limit_length(1.0)
-
-func _process(delta: float) -> void:
-	tempo_estado += delta
-	if teste_touch:
-		processar_teste_touch(delta)
-	if shot_modo != "" and not teste_touch:
-		shot_tempo += delta
-		if shot_tempo > 0.8:
-			var img := get_viewport().get_texture().get_image()
-			img.save_png(shot_caminho)
-			print("SHOT_SALVA ", shot_caminho, " ", img.get_size())
-			get_tree().quit()
-		return
-	if estado == "titulo":
-		rotulo_toque.modulate.a = 0.35 + 0.65 * absf(sin(Time.get_ticks_msec() / 450.0))
-	if estado == "dialogo":
-		dialogo_seta.modulate.a = 0.3 + 0.7 * absf(sin(Time.get_ticks_msec() / 300.0))
-	if lugar_tempo > 0.0:
-		lugar_tempo -= delta
-		rotulo_lugar.modulate.a = clampf(minf(lugar_tempo, 2.6 - lugar_tempo) * 2.2, 0.0, 1.0)
-	if estado != "jogo":
-		return
-	invencivel = maxf(0.0, invencivel - delta)
-	jogador.modulate.a = 0.35 if (invencivel > 0.0 and int(Time.get_ticks_msec() / 90.0) % 2 == 0) else 1.0
-	if interior_atual == "":
-		atualizar_entidades(delta)
-		var nova_area := "floresta" if jogador_pos.y > 1980.0 else "vila"
-		if nova_area != area_atual:
-			area_atual = nova_area
-			if area_atual == "floresta" and objetivo == 2:
-				objetivo = 3
-				atualizar_hud()
-			mostrar_lugar("Floresta de Aethel" if area_atual == "floresta" else "Vila de Aethel")
-		tocar_musica(musica_da_area())
-		# minimapa
-		var s_ui := get_viewport_rect().size.y / 1080.0
-		minimapa.visible = true
-		minimapa_jogador.position = Vector2(6 * s_ui + 150 * s_ui * jogador_pos.x / MUNDO.x - 7 * s_ui,
-			6 * s_ui + 184 * s_ui * jogador_pos.y / MUNDO.y - 7 * s_ui)
-		minimapa_bau.position = Vector2(6 * s_ui + 150 * s_ui * 1400.0 / MUNDO.x - 7 * s_ui,
-			6 * s_ui + 184 * s_ui * 3220.0 / MUNDO.y - 7 * s_ui)
-	else:
-		minimapa.visible = false
-	var v := vetor_movimento()
-	andando = v.length() > 0.05 and atacando <= 0.0
-	if andando:
-		if absf(v.x) > absf(v.y):
-			direcao = "direita" if v.x > 0 else "esquerda"
-		else:
-			direcao = "frente" if v.y > 0 else "costas"
-		var velocidade := 350.0
-		var novo := jogador_pos + Vector2(v.x * velocidade * delta, 0)
-		if not colide(novo): jogador_pos = novo
-		novo = jogador_pos + Vector2(0, v.y * velocidade * delta)
-		if not colide(novo): jogador_pos = novo
-		if interior_atual != "":
-			jogador_pos.x = clampf(jogador_pos.x, 330, 1590)
-			var y_max := 1010.0 if (jogador_pos.x > 880 and jogador_pos.x < 1040) else 955.0
-			jogador_pos.y = clampf(jogador_pos.y, 415, y_max)
-		else:
-			jogador_pos.x = clampf(jogador_pos.x, 60, MUNDO.x - 60)
-			jogador_pos.y = clampf(jogador_pos.y, 90, MUNDO.y - 40)
-	if atacando > 0.0:
-		atacando -= delta
-	tempo_anim += delta
-	atualizar_jogador_sprite(delta)
-	camera.position = jogador_pos if interior_atual == "" else Vector2(960, 590)
-	neblina.position = jogador_pos
-	polen.position = jogador_pos
-	if sombra_jogador:
-		sombra_jogador.position = jogador_pos + Vector2(0, 4)
-		if sombra_jogador.get_parent() != jogador.get_parent():
-			sombra_jogador.get_parent().remove_child(sombra_jogador)
-			jogador.get_parent().add_child(sombra_jogador)
-	porta_cooldown = maxf(0.0, porta_cooldown - delta)
-	if not transicao and porta_cooldown <= 0.0:
-		if interior_atual == "":
-			for porta in portas:
-				var zona := Rect2(porta.base.x - 55, porta.base.y + 8, 110, 62)
-				if zona.has_point(jogador_pos):
-					entrar_interior(porta.id)
-					break
-		elif jogador_pos.y > 985.0 and jogador_pos.x > 880 and jogador_pos.x < 1040:
-			sair_interior()
-
-func atualizar_entidades(delta: float) -> void:
-	# guarda em patrulha (pes animados esquerda/direita)
-	for npc in npcs:
-		if npc.has("patrulha"):
-			npc.patrulha_t += delta * 0.055
-			var vai := int(npc.patrulha_t) % 2 == 0
-			var frac: float = npc.patrulha_t - floorf(npc.patrulha_t)
-			var a: Vector2 = npc.patrulha[0] if vai else npc.patrulha[1]
-			var b: Vector2 = npc.patrulha[1] if vai else npc.patrulha[0]
-			npc.pos = a.lerp(b, frac)
-			var dir_nome := "direita" if (b.x > a.x) else "esquerda"
-			var quadro := 2 + int(Time.get_ticks_msec() / 190.0) % 3
-			npc.sprite.texture = tex("res://assets/personagens/guarda-%s-%d.png" % [dir_nome, quadro])
-			npc.sprite.position = npc.pos
-			npc.sombra.position = npc.pos + Vector2(0, 4)
-	# animais passeando perto de casa
-	for a in animais:
-		a.anim += delta
-		if a.pausa > 0.0:
-			a.pausa -= delta
-			a.sprite.texture = a.frames[a.dir][0]
-			if a.pausa <= 0.0:
-				a.alvo = a.casa + Vector2(randf_range(-260, 260), randf_range(-150, 150))
-		else:
-			var d: Vector2 = a.alvo - a.pos
-			if d.length() < 14.0:
-				a.pausa = randf_range(1.2, 3.4)
-			else:
-				var passo := d.normalized() * 74.0 * delta
-				a.pos += passo
-				a.dir = ("direita" if d.x > 0 else "esquerda") if absf(d.x) > absf(d.y) else ("frente" if d.y > 0 else "costas")
-				var quadros: Array = a.frames[a.dir]
-				a.sprite.texture = quadros[int(a.anim * 7.0) % quadros.size()]
-		var escala_a: float = a.altura / a.sprite.texture.get_height()
-		a.sprite.scale = Vector2(escala_a, escala_a)
-		a.sprite.offset = Vector2(0, -a.sprite.texture.get_height() / 2.0)
-		var pulinho := -absf(sin(a.anim * 9.0)) * 5.0 if a.pausa <= 0.0 and a.tipo != "gato" else 0.0
-		a.sprite.position = a.pos + Vector2(0, pulinho)
-		a.sombra.position = a.pos + Vector2(0, 4)
-	# arbustos cortados renascem
-	for c in cortaveis:
-		if c.cortado:
-			c.respawn -= delta
-			if c.respawn <= 0.0:
-				c.cortado = false
-				c.sprite.texture = c.tex
-	# coletaveis: flutuam e sao pegos ao encostar
-	for i in range(coletaveis.size() - 1, -1, -1):
-		var col = coletaveis[i]
-		col.tempo += delta
-		col.sprite.position = col.pos + Vector2(0, -14.0 + sin(col.tempo * 4.0) * 6.0)
-		if jogador_pos.distance_to(col.pos) < 62.0:
-			match col.tipo:
-				"moeda": moedas += 1
-				"gema": gemas += 1
-				"coracao": vida = mini(vida_max, vida + 2)
-			atualizar_hud()
-			col.sprite.queue_free()
-			coletaveis.remove_at(i)
-	# inimigos: passeiam, perseguem e machucam
-	for ini in inimigos:
-		if not ini.vivo or (ini.so_cinzas and not plano_cinzas):
+func construir_floresta() -> void:
+	area_dados = {"nome": "Floresta dos Sinos", "w": 44, "h": 34, "chao": "floresta"}
+	var aberturas: Array = []
+	for x in range(20, 24):
+		aberturas.append(Vector2i(x, 0))
+		aberturas.append(Vector2i(x, 1))
+		aberturas.append(Vector2i(x, 32))
+		aberturas.append(Vector2i(x, 33))
+	arvores_borda(44, 34, aberturas)
+	# rio horizontal com ponte
+	aguas.append(Rect2(2 * T, 16 * T, 40 * T, 2 * T))
+	solido_tiles(2, 16, 18, 2)
+	solido_tiles(24, 16, 18, 2)
+	# arvores internas (corredores)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	for i in 90:
+		var x := rng.randi_range(3, 40)
+		var y := rng.randi_range(3, 30)
+		if x >= 19 and x <= 24:
 			continue
-		ini.anim += delta
-		ini.dano_cd = maxf(0.0, ini.dano_cd - delta)
-		ini.flash = maxf(0.0, ini.flash - delta)
-		ini.sprite.modulate = Color(2.2, 0.7, 0.7) if ini.flash > 0.0 else (Color(0.85, 0.75, 1.15) if plano_cinzas else Color.WHITE)
-		var dist := jogador_pos.distance_to(ini.pos)
-		var alcance := 660.0 if plano_cinzas else 540.0
-		var velocidade := 96.0 if ini.tipo == "geleia" else (188.0 if ini.tipo == "lobo" else 152.0)
-		if plano_cinzas:
-			velocidade *= 1.28
-		if dist < alcance and dist > 58.0:
-			ini.pos += (jogador_pos - ini.pos).normalized() * velocidade * delta
-			ini.sprite.flip_h = jogador_pos.x < ini.pos.x
-		elif ini.pausa > 0.0:
-			ini.pausa -= delta
-			if ini.pausa <= 0.0:
-				ini.alvo = ini.casa + Vector2(randf_range(-300, 300), randf_range(-190, 190))
-		else:
-			var d2: Vector2 = ini.alvo - ini.pos
-			if d2.length() < 16.0:
-				ini.pausa = randf_range(0.8, 2.4)
-			else:
-				ini.pos += d2.normalized() * velocidade * 0.42 * delta
-				ini.sprite.flip_h = d2.x < 0
-		ini.pos.x = clampf(ini.pos.x, 80, MUNDO.x - 80)
-		ini.pos.y = clampf(ini.pos.y, 1980, MUNDO.y - 60)
-		var quadros_i: Array = ini.frames
-		ini.sprite.texture = quadros_i[int(ini.anim * 6.0) % quadros_i.size()]
-		var escala_i: float = ini.altura / ini.sprite.texture.get_height()
-		ini.sprite.scale = Vector2(escala_i, escala_i)
-		ini.sprite.offset = Vector2(0, -ini.sprite.texture.get_height() / 2.0)
-		ini.sprite.position = ini.pos
-		ini.sombra.position = ini.pos + Vector2(0, 4)
-		if dist < 74.0 and ini.dano_cd <= 0.0 and invencivel <= 0.0:
-			ini.dano_cd = 0.95
-			invencivel = 1.1
-			vida -= 1
-			jogador_pos += (jogador_pos - ini.pos).normalized() * 92.0
-			atualizar_hud()
-			if vida <= 0:
-				vida = vida_max
-				jogador_pos = Vector2(1400, 1280)
-				area_atual = "vila"
-				atualizar_hud()
-				mostrar_lugar("Vila de Aethel")
-				iniciar_dialogo("Lior", ["Ugh... a névoa me trouxe de volta para a praça. Preciso de mais cuidado na floresta."])
+		if y >= 15 and y <= 18:
+			continue
+		if x >= 30 and y <= 9:
+			continue # clareira do bau
+		obj("cenario/pinheiro.png" if i % 3 == 0 else "cenario/arvore-redonda.png", x * T + 32, y * T + 58, 165, 50)
+	for p in [Vector2(6, 8), Vector2(14, 12), Vector2(36, 22), Vector2(10, 24), Vector2(30, 27), Vector2(16, 28)]:
+		obj("cenario/arbusto-cortavel.png", p.x * T, p.y * T, 84, 60)
+	for p in [Vector2(8, 20), Vector2(33, 13), Vector2(13, 6), Vector2(38, 28)]:
+		obj("cenario/cogumelos.png", p.x * T, p.y * T, 62, 40)
+	obj("cenario/toco.png", 15 * T, 21 * T, 84, 70)
+	obj("cenario/lenha.png", 28 * T, 24 * T, 80, 90)
+	obj("cenario/pedra.png", 12 * T, 14 * T, 110, 96)
+	# clareira do bau da bussola (nordeste), guardada
+	bau("bau_bussola", 35 * T, 5.6 * T, "bussola", "itens/bau-real-fechado.png")
+	placa(22 * T, 5 * T, "Floresta dos Sinos", "Dizem que sinos tocam sozinhos quando uma fenda se abre. A clareira a nordeste guarda algo antigo.")
+	placa(22 * T, 29.6 * T, "Santuário da Terra", "Ao sul, a porta de pedra do Santuário Elemental da Terra. Só a Bússola de Vidro abre o caminho.")
+	# portao de arvore seca na Luz bloqueando a saida sul; nas Cinzas o caminho abre
+	obj("cenario/arvore-seca.png", 21 * T, 31.4 * T, 210, 90, "luz")
+	obj("cenario/arvore-seca.png", 23 * T, 31.4 * T, 210, 90, "luz")
+	saidas.append({"rect": Rect2(20 * T, 0, 4 * T, 50), "para": "vila", "pos": Vector2(22 * T, 27.6 * T), "nome": "Vila de Aethel"})
+	saidas.append({"rect": Rect2(20 * T, 33.2 * T, 4 * T, 60), "para": "s1", "pos": Vector2(15 * T, 14.6 * T), "nome": "Santuário da Terra", "exige_bussola": true})
 
-func colide(pos: Vector2) -> bool:
-	var caixa := Rect2(pos.x - 24, pos.y - 22, 48, 28)
-	var lista: Array = colisoes_int if interior_atual != "" else colisoes
-	for c in lista:
-		if caixa.intersects(c):
+func construir_interior(qual: String) -> void:
+	var nomes := {"int-oficina": "Oficina de Eldan", "int-loja": "Loja do Bram",
+		"int-pocoes": "Poções da Lysa", "int-taverna": "Taverna da Tilda"}
+	area_dados = {"nome": nomes.get(qual, "Interior"), "w": 24, "h": 14, "chao": "interior"}
+	solido_tiles(0, 0, 24, 2)
+	solido_tiles(0, 13, 24, 1)
+	solido_tiles(0, 0, 1, 14)
+	solido_tiles(23, 0, 1, 14)
+	obj("interiores/tapete.png", 12 * T, 9.4 * T, 260)
+	match qual:
+		"int-oficina":
+			obj("interiores/escrivaninha.png", 8 * T, 4.6 * T, 150, 210)
+			obj("interiores/estante-pergaminhos.png", 15 * T, 4.4 * T, 230, 130)
+			obj("interiores/mapa-quadro.png", 12 * T, 3.4 * T, 130)
+			obj("interiores/lareira.png", 19 * T, 4.6 * T, 190, 200)
+			placas.append({"pos": Vector2(8 * T, 5.6 * T), "titulo": "Mesa de Eldan",
+				"texto": "Mapas pela metade e uma nota: a fenda da floresta guarda a bússola. Não confie no reflexo, Lior."})
+		"int-loja":
+			obj("interiores/prateleira.png", 7 * T, 4.4 * T, 220, 240)
+			obj("interiores/mesa.png", 12 * T, 6.4 * T, 130, 230)
+			obj("interiores/barril.png", 18 * T, 5 * T, 110, 80)
+			obj("interiores/caixa.png", 17 * T, 8 * T, 100, 90)
+			npc("Bram", "npc-dono-loja-geral", 12 * T, 5.2 * T, "bram")
+		"int-pocoes":
+			obj("interiores/prateleira.png", 8 * T, 4.4 * T, 220, 240)
+			obj("interiores/mesinha-livro.png", 15 * T, 6 * T, 120, 110)
+			obj("interiores/planta.png", 18 * T, 7 * T, 120, 70)
+			npc("Lysa", "npc-alquimista", 11 * T, 6.4 * T, "lysa")
+		"int-taverna":
+			obj("interiores/mesa.png", 8 * T, 6.4 * T, 130, 230)
+			obj("interiores/mesa-vertical.png", 16 * T, 6.4 * T, 170, 130)
+			obj("interiores/lareira.png", 12 * T, 4.2 * T, 190, 200)
+			obj("interiores/barril.png", 19 * T, 9 * T, 110, 80)
+			npc("Tilda", "npc-taverneiro", 12 * T, 8.6 * T, "tilda")
+	var volta := {"int-oficina": Vector2(8 * T, 9.4 * T), "int-loja": Vector2(29 * T, 9.2 * T),
+		"int-pocoes": Vector2(8 * T, 21.4 * T), "int-taverna": Vector2(36 * T, 21.4 * T)}
+	saidas.append({"rect": Rect2(11.4 * T, 12.6 * T, 1.2 * T, 50), "para": "vila",
+		"pos": volta.get(qual, Vector2(22 * T, 18 * T)), "nome": "Vila de Aethel"})
+
+func parede_sala(w: int, h: int, portas_abertas: Array) -> void:
+	# bordas solidas com vaos nas portas: "n","s","l","o"
+	if "n" in portas_abertas:
+		solido_tiles(0, 0, 13, 2)
+		solido_tiles(17, 0, w - 17, 2)
+	else:
+		solido_tiles(0, 0, w, 2)
+	if "s" in portas_abertas:
+		solido_tiles(0, h - 1, 13, 1)
+		solido_tiles(17, h - 1, w - 17, 1)
+	else:
+		solido_tiles(0, h - 1, w, 1)
+	if "o" in portas_abertas:
+		solido_tiles(0, 0, 1, 7)
+		solido_tiles(0, 10, 1, h - 10)
+	else:
+		solido_tiles(0, 0, 1, h)
+	if "l" in portas_abertas:
+		solido_tiles(w - 1, 0, 1, 7)
+		solido_tiles(w - 1, 10, 1, h - 10)
+	else:
+		solido_tiles(w - 1, 0, 1, h)
+
+func porta(id: String, x: float, y: float, tipo: String) -> void:
+	portas.append({"id": id, "pos": Vector2(x, y), "tipo": tipo, "aberta": flags.get(id, false)})
+
+func bloco(id: String, tx: int, ty: int, tipo: String, mundo := "ambos") -> void:
+	var salvo = flags.get("bloco_" + area + "_" + id, null)
+	var p := Vector2(tx * T + 32, ty * T + 32)
+	if salvo is Array and salvo.size() == 2:
+		p = Vector2(float(salvo[0]), float(salvo[1]))
+	blocos.append({"id": id, "pos": p, "alvo": p, "tipo": tipo, "mundo": mundo, "movendo": false})
+
+func interruptor(id: String, x: float, y: float) -> void:
+	interruptores.append({"id": id, "pos": Vector2(x, y), "pressionado": false})
+
+func espinho_rect(x: float, y: float, w: float, h: float, mundo := "ambos") -> void:
+	espinhos.append({"rect": Rect2(x * T, y * T, w * T, h * T), "mundo": mundo})
+
+func construir_santuario(sala: String) -> void:
+	var nomes := {"s1": "Santuário da Terra — Entrada", "s2": "Sala do Bloco Cinzento",
+		"s3": "Sala do Canal", "s4": "Sala das Luvas", "s5": "Sala dos Dois Sinais",
+		"s6": "Antecâmara", "s7": "Câmara do Guardião"}
+	area_dados = {"nome": nomes[sala], "w": 30, "h": 17, "chao": "santuario"}
+	match sala:
+		"s1":
+			parede_sala(30, 17, ["n", "s"])
+			porta("porta_s1", 15 * T, 1.6 * T, "chave")
+			bau("bau_chave1", 25 * T, 4 * T, "chave")
+			bau("bau_coracao1", 4.6 * T, 4 * T, "coracao")
+			placa(11 * T, 12 * T, "Santuário da Terra", "A bússola troca de plano. O que está preso num mundo pode estar livre no outro.")
+			obj("cenario/pedra.png", 7 * T, 8 * T, 110, 96)
+			obj("cenario/pedra.png", 23 * T, 10 * T, 110, 96)
+			espinho_rect(13, 7, 4, 1)
+			saidas.append({"rect": Rect2(13 * T, 16.2 * T, 4 * T, 50), "para": "floresta", "pos": Vector2(22 * T, 31.6 * T), "nome": "Floresta dos Sinos"})
+			saidas.append({"rect": Rect2(13.4 * T, 0, 3.2 * T, 40), "para": "s2", "pos": Vector2(15 * T, 14.8 * T), "nome": nomes.s2, "porta": "porta_s1"})
+		"s2":
+			parede_sala(30, 17, ["n", "s"])
+			porta("grade_s2", 15 * T, 1.6 * T, "grade")
+			# interruptor cercado de espinhos na Luz; bloco so existe nas Cinzas
+			interruptor("sw_s2", 22.5 * T, 8.5 * T)
+			espinho_rect(20, 6, 5, 1, "luz")
+			espinho_rect(20, 10, 5, 1, "luz")
+			espinho_rect(20, 7, 1, 3, "luz")
+			espinho_rect(24, 7, 1, 3, "luz")
+			bloco("b1", 8, 8, "leve", "cinzas")
+			placa(7 * T, 13 * T, "Sala do Bloco Cinzento", "O bloco só existe nas Cinzas. Empurre-o até o sinal dourado para erguer a grade.")
+			obj("cenario/pedra.png", 5 * T, 5 * T, 110, 96)
+			saidas.append({"rect": Rect2(13 * T, 16.2 * T, 4 * T, 50), "para": "s1", "pos": Vector2(15 * T, 3.2 * T), "nome": nomes.s1})
+			saidas.append({"rect": Rect2(13.4 * T, 0, 3.2 * T, 40), "para": "s3", "pos": Vector2(15 * T, 14.8 * T), "nome": nomes.s3, "porta": "grade_s2"})
+		"s3":
+			parede_sala(30, 17, ["n", "s"])
+			# canal de agua na Luz; seco nas Cinzas. interruptor de drenagem ao norte
+			if not flags.get("drenado", false):
+				aguas.append(Rect2(1 * T, 8 * T, 28 * T, 2 * T))
+			interruptor("sw_drena", 15 * T, 4.5 * T)
+			placa(7 * T, 13.4 * T, "Sala do Canal", "A água barra a Luz. Nas Cinzas o canal secou, mas a porta do norte só se abre na Luz. Drene o canal.")
+			bau("bau_chave2", 25 * T, 13.6 * T, "chave")
+			obj("cenario/pedra.png", 5 * T, 5 * T, 110, 96)
+			obj("cenario/pedra.png", 25 * T, 5 * T, 110, 96)
+			saidas.append({"rect": Rect2(13 * T, 16.2 * T, 4 * T, 50), "para": "s2", "pos": Vector2(15 * T, 3.2 * T), "nome": nomes.s2})
+			saidas.append({"rect": Rect2(13.4 * T, 0, 3.2 * T, 40), "para": "s4", "pos": Vector2(15 * T, 14.8 * T), "nome": nomes.s4, "so_luz": true})
+		"s4":
+			parede_sala(30, 17, ["n", "s"])
+			bau("bau_luvas", 6 * T, 4.6 * T, "luvas", "itens/bau-real-fechado.png")
+			espinho_rect(4, 7, 5, 1)
+			espinho_rect(21, 7, 5, 1)
+			bloco("pesado1", 14, 3, "pesado")
+			bloco("pesado2", 15, 3, "pesado")
+			solido_tiles(12, 2, 2, 2)
+			solido_tiles(16, 2, 2, 2)
+			placa(22 * T, 13 * T, "Sala das Luvas", "Blocos pesados só cedem com as Luvas de Pedra. Empurre-os para abrir a passagem do norte.")
+			saidas.append({"rect": Rect2(13 * T, 16.2 * T, 4 * T, 50), "para": "s3", "pos": Vector2(15 * T, 3.2 * T), "nome": nomes.s3})
+			saidas.append({"rect": Rect2(13.4 * T, 0, 3.2 * T, 40), "para": "s5", "pos": Vector2(15 * T, 14.8 * T), "nome": nomes.s5})
+		"s5":
+			parede_sala(30, 17, ["n", "s"])
+			porta("grade_s5", 22 * T, 1.6 * T, "grade")
+			# divisoria: vao em cima na Luz, embaixo nas Cinzas
+			solido_tiles(14, 5, 1, 11, "luz")
+			solido_tiles(14, 2, 1, 11, "cinzas")
+			interruptor("sw_s5a", 6.5 * T, 8.5 * T)
+			interruptor("sw_s5b", 22.5 * T, 12.5 * T)
+			bloco("b5", 9, 8, "leve")
+			bau("bau_chave_chefe", 25 * T, 4 * T, "chave_chefe", "itens/bau-real-fechado.png")
+			placa(6 * T, 14 * T, "Sala dos Dois Sinais", "Os dois sinais precisam estar apertados ao mesmo tempo. Um bloco pode segurar um deles.")
+			saidas.append({"rect": Rect2(13 * T, 16.2 * T, 4 * T, 50), "para": "s4", "pos": Vector2(15 * T, 3.2 * T), "nome": nomes.s4})
+			saidas.append({"rect": Rect2(20.4 * T, 0, 3.2 * T, 40), "para": "s6", "pos": Vector2(15 * T, 14.8 * T), "nome": nomes.s6, "porta": "grade_s5"})
+		"s6":
+			parede_sala(30, 17, ["n", "s"])
+			porta("porta_chefe", 15 * T, 1.6 * T, "chefe")
+			bau("bau_coracao2", 5 * T, 5 * T, "coracao")
+			bau("bau_pocao", 25 * T, 5 * T, "pocao")
+			placa(15 * T, 11 * T, "Antecâmara", "O Guardião de Pedra espera além da porta. Respire. O jogo salvou aqui.")
+			obj("cenario/fonte.png", 15 * T, 7.6 * T, 210, 220)
+			saidas.append({"rect": Rect2(13 * T, 16.2 * T, 4 * T, 50), "para": "s5", "pos": Vector2(22 * T, 3.2 * T), "nome": nomes.s5})
+			saidas.append({"rect": Rect2(13.4 * T, 0, 3.2 * T, 40), "para": "s7", "pos": Vector2(15 * T, 14.4 * T), "nome": nomes.s7, "porta": "porta_chefe"})
+		"s7":
+			parede_sala(30, 17, ["s"])
+			obj("cenario/pedra.png", 4 * T, 4 * T, 130, 110)
+			obj("cenario/pedra.png", 26 * T, 4 * T, 130, 110)
+			obj("cenario/pedra.png", 4 * T, 13 * T, 130, 110)
+			obj("cenario/pedra.png", 26 * T, 13 * T, 130, 110)
+			saidas.append({"rect": Rect2(13 * T, 16.2 * T, 4 * T, 50), "para": "s6", "pos": Vector2(15 * T, 3.4 * T), "nome": nomes.s6, "trava_chefe": true})
+			if not flags.get("chefe_derrotado", false):
+				iniciar_chefe()
+			else:
+				bau("bau_final", 15 * T, 5 * T, "final", "itens/bau-real-fechado.png")
+
+func iniciar_chefe() -> void:
+	chefe_ativo = true
+	chefe = {"nome": "Vigília de Pedra, Guardião da Terra", "pos": Vector2(15 * T, 6 * T),
+		"hp": 60, "hp_max": 60, "fase": 1, "t": 0.0, "estado": "persegue", "estado_t": 0.0,
+		"dir": Vector2.DOWN, "flash": 0.0, "knock": Vector2.ZERO, "invoca_t": 6.0}
+	sfx("chefe")
+	mostrar_aviso("Vigília de Pedra despertou")
+
+func gerar_inimigos() -> void:
+	inimigos.clear()
+	var lista: Array = []
+	match area:
+		"floresta":
+			if plano_cinzas:
+				lista = [["lobo", 12, 10], ["lobo", 30, 22], ["aparicao", 18, 24], ["fogo", 35, 12], ["aparicao", 8, 27]]
+			else:
+				lista = [["saqueador", 12, 10], ["geleia", 17, 13], ["arqueiro", 31, 20],
+					["saqueador", 33, 8], ["geleia", 10, 23], ["arqueiro", 15, 27], ["escaravelho", 27, 12]]
+		"s1":
+			lista = [["geleia", 10, 10], ["escaravelho", 22, 6]] if not plano_cinzas else [["fogo", 10, 10], ["aparicao", 22, 6]]
+		"s2":
+			lista = [["saqueador", 8, 12], ["geleia", 24, 13]] if not plano_cinzas else [["lobo", 8, 12], ["fogo", 24, 13]]
+		"s3":
+			lista = [["arqueiro", 8, 12], ["arqueiro", 22, 12]] if not plano_cinzas else [["aparicao", 8, 12], ["aparicao", 22, 12]]
+		"s4":
+			lista = [["tanque", 15, 9], ["geleia", 22, 12]] if not plano_cinzas else [["gargula", 15, 9], ["fogo", 22, 12]]
+		"s5":
+			lista = [["saqueador", 8, 5], ["arqueiro", 24, 8]] if not plano_cinzas else [["lobo", 8, 5], ["aparicao", 24, 8]]
+		"s6":
+			lista = [["gargula", 8, 9], ["gargula", 22, 9]] if plano_cinzas else [["tanque", 8, 9]]
+	for e in lista:
+		criar_inimigo(e[0], Vector2(e[1] * T, e[2] * T))
+
+func criar_inimigo(tipo: String, p: Vector2) -> void:
+	var base := {"saqueador": [6, 95.0, 1], "geleia": [4, 55.0, 1], "arqueiro": [5, 70.0, 1],
+		"escaravelho": [8, 60.0, 1], "lobo": [6, 150.0, 1], "aparicao": [6, 80.0, 1],
+		"fogo": [4, 105.0, 1], "tanque": [18, 48.0, 2], "gargula": [12, 95.0, 2]}
+	var b = base.get(tipo, [6, 80.0, 1])
+	inimigos.append({"tipo": tipo, "pos": p, "casa": p, "hp": b[0], "vel": b[1], "dano": b[2],
+		"dir": Vector2.DOWN, "t": randf() * 2.0, "tiro_t": randf() * 1.5 + 0.8, "flash": 0.0,
+		"knock": Vector2.ZERO, "alvo": p, "espera": randf() * 1.5})
+
+# ---------------------------------------------------------------- fisica
+func mundo_ok(mundo: String) -> bool:
+	return mundo == "ambos" or (mundo == "cinzas") == plano_cinzas
+
+func retangulos_solidos() -> Array:
+	var lista: Array = []
+	for s in solidos:
+		if mundo_ok(s.mundo):
+			lista.append(s.rect)
+	for o in objetos:
+		if o.coll.size.x > 0 and mundo_ok(o.mundo):
+			lista.append(o.coll)
+	for b in baus:
+		lista.append(Rect2(b.pos.x - 42, b.pos.y - 30, 84, 44))
+	for p in portas:
+		if not p.aberta:
+			lista.append(Rect2(p.pos.x - 52, p.pos.y - 44, 104, 60))
+	for b in blocos:
+		if mundo_ok(b.mundo):
+			lista.append(Rect2(b.pos.x - 30, b.pos.y - 30, 60, 60))
+	if not flags.get("drenado", false):
+		for a in aguas:
+			if not plano_cinzas:
+				lista.append(a)
+	return lista
+
+func circulo_colide(p: Vector2, raio: float, ignorar_bloco := {}) -> bool:
+	for r in retangulos_solidos():
+		if not ignorar_bloco.is_empty() and r.position == Vector2(ignorar_bloco.pos.x - 30, ignorar_bloco.pos.y - 30):
+			continue
+		var perto := Vector2(clampf(p.x, r.position.x, r.position.x + r.size.x),
+			clampf(p.y, r.position.y, r.position.y + r.size.y))
+		if p.distance_squared_to(perto) < raio * raio:
 			return true
-	if interior_atual == "":
-		for npc in npcs:
-			if npc.has("patrulha") and caixa.intersects(Rect2(npc.pos.x - 42, npc.pos.y - 48, 84, 52)):
-				return true
-		for a in animais:
-			if pos.distance_to(a.pos) < 46.0:
-				return true
-		for ini in inimigos:
-			if ini.vivo and (not ini.so_cinzas or plano_cinzas) and pos.distance_to(ini.pos) < 52.0:
-				return true
 	return false
 
-func atualizar_jogador_sprite(_delta: float) -> void:
-	var t: Texture2D
-	if atacando > 0.0:
-		var idx := clampi(int((0.36 - atacando) / 0.36 * frames_ataque.size()), 0, frames_ataque.size() - 1)
-		t = frames_ataque[idx]
-		jogador.flip_h = direcao == "esquerda"
-	elif andando:
-		var quadros: Array = frames_andar[direcao]
-		t = quadros[int(tempo_anim * 9.0) % quadros.size()]
-		jogador.flip_h = false
+func mover_entidade(p: Vector2, delta_pos: Vector2, raio: float) -> Vector2:
+	var novo := p
+	var tentativa := Vector2(p.x + delta_pos.x, p.y)
+	if not circulo_colide(tentativa, raio):
+		novo.x = tentativa.x
+	tentativa = Vector2(novo.x, p.y + delta_pos.y)
+	if not circulo_colide(tentativa, raio):
+		novo.y = tentativa.y
+	return novo
+
+func posicao_livre_no_outro_mundo(p: Vector2) -> bool:
+	var antes := plano_cinzas
+	plano_cinzas = not plano_cinzas
+	var livre := not circulo_colide(p, 16.0)
+	plano_cinzas = antes
+	return livre
+
+func trocar_mundo() -> void:
+	if not tem_bussola:
+		mostrar_aviso("Você ainda não tem a Bússola de Vidro")
+		sfx("fenda-negada", 0.7)
+		return
+	if fenda_t >= 0.0:
+		return
+	if not posicao_livre_no_outro_mundo(pos):
+		mostrar_aviso("A fenda se fecha: há algo sólido no outro plano")
+		sfx("fenda-negada")
+		tremer(0.25)
+		return
+	fenda_t = 0.0
+	fenda_para_cinzas = not plano_cinzas
+	sfx("fenda")
+
+var tremer_t := 0.0
+func tremer(dur: float) -> void:
+	tremer_t = maxf(tremer_t, dur)
+
+func concluir_troca() -> void:
+	plano_cinzas = fenda_para_cinzas
+	gerar_inimigos()
+	tocar_musica(musica_da_area())
+	for i in 26:
+		particulas.append({"pos": pos + Vector2(randf_range(-50, 50), randf_range(-90, 10)),
+			"vel": Vector2(randf_range(-40, 40), randf_range(-90, -30)), "t": 0.0, "vida": randf_range(0.4, 0.9),
+			"cor": Color(0.75, 0.6, 1.0) if plano_cinzas else Color(1.0, 0.85, 0.45), "tam": randf_range(3, 7)})
+	if plano_cinzas:
+		mostrar_aviso("Vale das Cinzas")
 	else:
-		t = frames_parado[direcao]
-		jogador.flip_h = false
-	jogador.texture = t
-	jogador.offset = Vector2(0, -t.get_height() / 2.0)
-	jogador.position = jogador_pos
+		mostrar_aviso("Reino da Luz")
 
-# ---------------------------------------------------------------- interiores
-# Sala unica 260..1660 x 180..1000; parede do fundo em cima, porta embaixo
-# no centro. Moveis: [arquivo, base, altura, largura_colisao, arquivo_arruinado]
-func definicoes_interiores() -> Dictionary:
-	return {
-		"loja": {"nome": "Loja Geral do Bram", "npc": ["Bram", "npc-dono-loja-geral-1.png", Vector2(790, 620)],
-			"moveis": [
-				["prateleira.png", Vector2(480, 470), 230.0, 170.0, "estante-teia.png"],
-				["estante.png", Vector2(1440, 470), 240.0, 150.0, "estante-teia.png"],
-				["mesa-vertical.png", Vector2(960, 700), 260.0, 150.0, "mesa-quebrada.png"],
-				["caixa.png", Vector2(420, 760), 110.0, 100.0, ""],
-				["caixa.png", Vector2(540, 800), 110.0, 100.0, ""],
-				["barril.png", Vector2(1480, 780), 130.0, 90.0, ""],
-				["bau.png", Vector2(1330, 830), 95.0, 110.0, ""],
-				["planta.png", Vector2(385, 540), 130.0, 70.0, ""],
-			]},
-		"taverna": {"nome": "Taverna da Tilda", "npc": ["Tilda", "npc-taverneiro-1.png", Vector2(1075, 610)],
-			"moveis": [
-				["lareira.png", Vector2(520, 480), 260.0, 330.0, "lareira-apagada.png"],
-				["prateleira.png", Vector2(1450, 470), 230.0, 170.0, "estante-teia.png"],
-				["mesa.png", Vector2(620, 720), 170.0, 250.0, "mesa-quebrada.png"],
-				["mesa.png", Vector2(1250, 740), 170.0, 250.0, "mesa-quebrada.png"],
-				["banquinho.png", Vector2(460, 760), 70.0, 60.0, "cadeira-quebrada.png"],
-				["banquinho.png", Vector2(1420, 790), 70.0, 60.0, "cadeira-quebrada.png"],
-				["barril.png", Vector2(1520, 620), 130.0, 90.0, ""],
-				["relogio.png", Vector2(960, 400), 130.0, 60.0, ""],
-			]},
-		"ferreiro": {"nome": "Forja do Gorin", "npc": ["Gorin", "npc-ferreiro-1.png", Vector2(1080, 600)],
-			"moveis": [
-				["lareira.png", Vector2(560, 480), 280.0, 350.0, "lareira-apagada.png"],
-				["mesa.png", Vector2(1180, 560), 170.0, 260.0, "mesa-quebrada.png"],
-				["barril.png", Vector2(420, 720), 140.0, 95.0, ""],
-				["barril.png", Vector2(540, 760), 140.0, 95.0, ""],
-				["caixa.png", Vector2(1460, 740), 115.0, 105.0, ""],
-				["bau.png", Vector2(1460, 860), 95.0, 110.0, ""],
-				["estante.png", Vector2(1500, 470), 240.0, 150.0, "estante-teia.png"],
-			]},
-		"pocoes": {"nome": "Loja de Poções da Lysa", "npc": ["Lysa", "npc-alquimista-1.png", Vector2(800, 630)],
-			"moveis": [
-				["estante.png", Vector2(470, 470), 250.0, 155.0, "estante-teia.png"],
-				["prateleira.png", Vector2(1450, 470), 240.0, 175.0, "estante-teia.png"],
-				["mesa.png", Vector2(960, 730), 170.0, 260.0, "mesa-quebrada.png"],
-				["planta.png", Vector2(380, 700), 150.0, 80.0, ""],
-				["planta.png", Vector2(1520, 700), 150.0, 80.0, ""],
-				["pote.png", Vector2(560, 820), 95.0, 75.0, ""],
-				["pote.png", Vector2(1360, 820), 95.0, 75.0, ""],
-				["cadeira-balanco.png", Vector2(1240, 850), 150.0, 110.0, "cadeira-quebrada.png"],
-			]},
-		"guilda": {"nome": "Banco e Guilda do Corvin", "npc": ["Corvin", "npc-banqueiro-mestre-guilda-1.png", Vector2(790, 620)],
-			"moveis": [
-				["escrivaninha.png", Vector2(960, 700), 190.0, 290.0, "mesa-quebrada.png"],
-				["estante-pergaminhos.png", Vector2(470, 470), 250.0, 155.0, "estante-teia.png"],
-				["guarda-roupa.png", Vector2(1460, 480), 260.0, 140.0, "guarda-roupa-quebrado.png"],
-				["bau.png", Vector2(560, 760), 100.0, 115.0, ""],
-				["bau-aberto.png", Vector2(700, 800), 110.0, 115.0, ""],
-				["mapa-quadro.png", Vector2(960, 400), 140.0, 130.0, ""],
-				["planta.png", Vector2(1520, 760), 140.0, 75.0, ""],
-			]},
-		"oficina": {"nome": "Oficina do Mestre Eldan", "npc": [],
-			"moveis": [
-				["escrivaninha.png", Vector2(700, 560), 200.0, 300.0, "mesa-quebrada.png"],
-				["estante-pergaminhos.png", Vector2(1250, 470), 260.0, 160.0, "estante-teia.png"],
-				["estante.png", Vector2(1460, 470), 260.0, 160.0, "estante-teia.png"],
-				["mapa-quadro.png", Vector2(700, 400), 150.0, 140.0, ""],
-				["cama-solteiro.png", Vector2(430, 760), 260.0, 150.0, "cama-quebrada.png"],
-				["bau-aberto.png", Vector2(1150, 780), 115.0, 120.0, ""],
-				["mesinha-livro.png", Vector2(1400, 800), 130.0, 130.0, "cadeira-quebrada.png"],
-				["planta.png", Vector2(1520, 640), 140.0, 75.0, ""],
-			],
-			"interagivel": {"pos": Vector2(700, 620), "titulo": "Escrivaninha do Mestre Eldan", "falas": [
-				"Mapas espalhados, tinta ainda fresca... e um desenho da praça com ruas que não existem na vila.",
-				"Num canto, a letra apressada do Mestre: \"O Véu não se partiu sozinho. Alguém costurou a fenda pelo lado das Cinzas.\"",
-				"Ao lado, o molde de bronze da bússola de vidro rachada. Ele sabia que você viria buscar, Lior."]}},
-		"casa": {"nome": "Casa da vila", "npc": [],
-			"moveis": [
-				["lareira.png", Vector2(520, 480), 260.0, 330.0, "lareira-apagada.png"],
-				["cama-casal.png", Vector2(1400, 560), 280.0, 210.0, "cama-quebrada.png"],
-				["mesa.png", Vector2(820, 740), 170.0, 260.0, "mesa-quebrada.png"],
-				["guarda-roupa.png", Vector2(1080, 480), 260.0, 140.0, "guarda-roupa-quebrado.png"],
-				["comoda.png", Vector2(1240, 490), 180.0, 130.0, ""],
-				["cadeira-balanco.png", Vector2(420, 800), 150.0, 110.0, "cadeira-quebrada.png"],
-				["planta.png", Vector2(1520, 820), 140.0, 75.0, ""],
-			],
-			"interagivel": {"pos": Vector2(520, 560), "titulo": "Lareira", "falas": [
-				"O fogo estala baixinho. Alguém saiu às pressas e deixou a panela no gancho."]}},
-	}
+# ---------------------------------------------------------------- update
+func _process(delta: float) -> void:
+	tempo += delta
+	if lugar_t > 0: lugar_t -= delta
+	if aviso_t > 0: aviso_t -= delta
+	if tremer_t > 0: tremer_t -= delta
+	if item_t >= 0:
+		item_t += delta
+		if item_t > 2.6:
+			item_t = -1.0
+			if dialogo_ao_fechar != "":
+				var acao := dialogo_ao_fechar
+				dialogo_ao_fechar = ""
+				executar_acao_dialogo(acao)
+	if estado == "jogo":
+		tempo_jogo += delta
+		atualizar_jogo(delta)
+	elif estado in ["titulo", "menu", "intro", "comojogar", "gameover", "final"]:
+		pass
+	# transicao entre areas
+	if transicao_t >= 0.0:
+		transicao_t += delta
+		if transicao_t >= 0.45 and transicao_para != "":
+			entrar_area(transicao_para, transicao_pos)
+			transicao_para = ""
+		if transicao_t >= 0.9:
+			transicao_t = -1.0
+	# camera suave
+	var alvo_cam := pos
+	var w := float(area_dados.get("w", 44)) * T
+	var h := float(area_dados.get("h", 30)) * T
+	var tela := get_viewport_rect().size
+	alvo_cam.x = clampf(alvo_cam.x, tela.x / 2.0, maxf(tela.x / 2.0, w - tela.x / 2.0))
+	alvo_cam.y = clampf(alvo_cam.y, tela.y / 2.0, maxf(tela.y / 2.0, h - tela.y / 2.0))
+	if w <= tela.x: alvo_cam.x = w / 2.0
+	if h <= tela.y: alvo_cam.y = h / 2.0
+	camera = camera.lerp(alvo_cam, minf(1.0, delta * 6.0))
+	if shot_nome != "":
+		if shot_nome == "ataque":
+			ataque_t = 0.16
+		shot_frames += 1
+		if shot_frames == 40:
+			var img := get_viewport().get_texture().get_image()
+			img.save_png("res://shots/" + shot_nome + ".png")
+			print("SHOT ", shot_nome, " ", img.get_size())
+			get_tree().quit()
+	queue_redraw()
 
-func construir_interior(id: String) -> void:
-	for filho in interior_no.get_children():
-		if filho != jogador:
-			filho.queue_free()
-	colisoes_int.clear()
-	npcs_int.clear()
-	moveis_int.clear()
-	interagivel_int = {}
-	var def: Dictionary = definicoes_interiores()[id]
-	for m in def.moveis:
-		var normal := adicionar_movel(m[0], m[1], m[2])
-		var arruinado: Sprite2D = null
-		if m[4] != "":
-			arruinado = adicionar_movel(m[4], m[1], m[2])
-			arruinado.visible = false
-		moveis_int.append({"normal": normal, "arruinado": arruinado})
-		colisoes_int.append(Rect2(m[1].x - m[3] * 0.45, m[1].y - 78, m[3] * 0.9, 82))
-	if not def.npc.is_empty():
-		var t := tex("res://assets/npcs/" + def.npc[1])
-		var s := Sprite2D.new()
-		s.texture = t
-		var escala := 140.0 / t.get_height()
-		s.scale = Vector2(escala, escala)
-		s.offset = Vector2(0, -t.get_height() / 2.0)
-		s.position = def.npc[2]
-		interior_no.add_child(s)
-		adicionar_sombra(interior_no, def.npc[2], 84.0)
-		npcs_int.append({"nome": def.npc[0], "pos": def.npc[2], "sprite": s})
-		colisoes_int.append(Rect2(def.npc[2].x - 42, def.npc[2].y - 48, 84, 52))
-	if def.has("interagivel"):
-		interagivel_int = def.interagivel
+func vetor_entrada() -> Vector2:
+	var v := Vector2.ZERO
+	if Input.is_action_pressed("mover_esquerda"): v.x -= 1
+	if Input.is_action_pressed("mover_direita"): v.x += 1
+	if Input.is_action_pressed("mover_cima"): v.y -= 1
+	if Input.is_action_pressed("mover_baixo"): v.y += 1
+	var joy := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
+	if joy.length() > 0.25:
+		v = joy
+	if joy_ativo and joy_vec.length() > 0.12:
+		v = joy_vec
+	return v.limit_length(1.0)
 
-func adicionar_movel(arquivo: String, base: Vector2, altura: float) -> Sprite2D:
-	adicionar_sombra(interior_no, base, altura * 0.72)
-	var t := tex("res://assets/interiores/" + arquivo)
-	var s := Sprite2D.new()
-	s.texture = t
-	var escala := altura / t.get_height()
-	s.scale = Vector2(escala, escala)
-	s.offset = Vector2(0, -t.get_height() / 2.0)
-	s.position = base
-	interior_no.add_child(s)
-	return s
+func atualizar_jogo(delta: float) -> void:
+	if invencivel > 0: invencivel -= delta
+	# fenda
+	if fenda_t >= 0.0:
+		fenda_t += delta
+		if fenda_t >= 0.32 and plano_cinzas != fenda_para_cinzas:
+			concluir_troca()
+		if fenda_t >= 0.65:
+			fenda_t = -1.0
+	var entrada := vetor_entrada()
+	andando = entrada.length() > 0.1 and ataque_t < 0.0
+	if rolando_t >= 0.0:
+		rolando_t += delta
+		pos = mover_entidade(pos, rolar_dir * 560.0 * delta, 20.0)
+		if rolando_t >= 0.38:
+			rolando_t = -1.0
+	elif ataque_t >= 0.0:
+		ataque_t += delta
+		pos = mover_entidade(pos, ataque_dir * 60.0 * delta, 20.0)
+		if ataque_t >= 0.34:
+			ataque_t = -1.0
+	elif andando:
+		dir = entrada.normalized()
+		atualizar_dir_nome()
+		anim_t += delta * (7.0 + entrada.length() * 4.0)
+		var antes := pos
+		pos = mover_entidade(pos, entrada * 265.0 * delta, 20.0)
+		empurrar_blocos(entrada)
+		passo_t -= delta
+		if passo_t <= 0.0 and pos.distance_to(antes) > 0.5:
+			passo_t = 0.34
+			sfx("passo", 0.35)
+	if knock.length() > 4.0:
+		pos = mover_entidade(pos, knock * delta, 20.0)
+		knock = knock.lerp(Vector2.ZERO, delta * 10.0)
+	# espinhos
+	for e in espinhos:
+		if mundo_ok(e.mundo) and e.rect.has_point(pos):
+			sofrer_dano(1, pos + Vector2(0, 70))
+	# saidas
+	if transicao_t < 0.0:
+		for s in saidas:
+			if s.rect.has_point(pos):
+				if s.get("exige_bussola", false) and not tem_bussola:
+					mostrar_aviso("A porta de pedra exige a Bússola de Vidro")
+					pos.y = s.rect.position.y - 30
+					break
+				if s.get("so_luz", false) and plano_cinzas:
+					mostrar_aviso("Nas Cinzas esta porta está selada")
+					pos.y = s.rect.position.y + s.rect.size.y + 30
+					break
+				if s.has("porta") and not flags.get(s.porta, false):
+					break
+				if s.get("trava_chefe", false) and chefe_ativo:
+					mostrar_aviso("A câmara se selou")
+					pos.y = s.rect.position.y - 30
+					break
+				transicao_t = 0.0
+				transicao_para = s.para
+				transicao_pos = s.pos
+				sfx("porta", 0.6)
+				break
+	atualizar_blocos(delta)
+	atualizar_interruptores()
+	atualizar_npcs(delta)
+	atualizar_animais(delta)
+	atualizar_inimigos(delta)
+	if chefe_ativo:
+		atualizar_chefe(delta)
+	atualizar_projeteis(delta)
+	atualizar_coletaveis(delta)
+	for p in particulas:
+		p.t += delta
+		p.pos += p.vel * delta
+	particulas = particulas.filter(func(p): return p.t < p.vida)
+	for b in baus:
+		if b.anim > 0.0 and b.anim < 1.0:
+			b.anim = minf(1.0, b.anim + delta * 2.2)
+	# checkpoint automatico
+	if area in ["vila", "s1", "s6"] and pos.distance_to(checkpoint.pos) > 10.0:
+		if checkpoint.area != area:
+			checkpoint = {"area": area, "pos": pos, "cinzas": plano_cinzas}
+			salvar_jogo()
+			mostrar_aviso("Progresso salvo")
 
-func desenhar_interior() -> void:
-	var tom := Color(0.62, 0.58, 0.85) if plano_cinzas else Color.WHITE
-	# fora da sala: madeira escura (preenche a tela, sem faixa preta)
-	var fx := 0.0
-	while fx < 1920:
-		var fy := 0.0
-		while fy < 1080:
-			draw_texture_rect(tex_piso, Rect2(fx, fy, 350, 350), false, Color(0.32, 0.24, 0.18) * tom)
-			fy += 350
-		fx += 350
-	# piso de madeira (gasto nas Cinzas)
-	var piso: Texture2D = tex_piso_gasto if plano_cinzas else tex_piso
-	var passo := 350.0
-	var x := 260.0
-	while x < 1660:
-		var y := 380.0
-		while y < 1000:
-			draw_texture_rect_region(piso, Rect2(x, y, passo, minf(passo, 1000 - y)),
-				Rect2(0, 0, piso.get_width(), piso.get_height() * minf(passo, 1000 - y) / passo), tom)
-			y += passo
-		x += passo
-	# tapete no centro da sala
-	draw_texture_rect(tex_tapete, Rect2(960 - 220, 720 - 220, 440, 440), false, tom * Color(1, 1, 1, 0.9))
-	# parede do fundo com janela no meio
-	var parede_w := 350.0
-	for i in 4:
-		var t: Texture2D = tex_parede_janela if i == 1 or i == 2 else tex_parede
-		draw_texture_rect(t, Rect2(260 + i * parede_w, 180, parede_w, 210), false, tom)
-	# paredes laterais e da frente (com vao da porta embaixo no centro)
-	var cor_parede := Color(0.36, 0.24, 0.14) * tom
-	draw_rect(Rect2(260, 180, 46, 820), cor_parede)
-	draw_rect(Rect2(1614, 180, 46, 820), cor_parede)
-	draw_rect(Rect2(260, 954, 620, 46), cor_parede)
-	draw_rect(Rect2(1040, 954, 620, 46), cor_parede)
-	draw_rect(Rect2(260, 180, 1400, 26), Color(0.25, 0.16, 0.09) * tom)
-	# tapete de entrada / soleira da porta
-	draw_rect(Rect2(880, 954, 160, 46), Color(0.45, 0.3, 0.18) * tom)
-func entrar_interior(id: String) -> void:
-	if transicao:
+func atualizar_dir_nome() -> void:
+	if absf(dir.x) > absf(dir.y):
+		dir_nome = "direita" if dir.x > 0 else "esquerda"
+	else:
+		dir_nome = "frente" if dir.y > 0 else "costas"
+
+func empurrar_blocos(entrada: Vector2) -> void:
+	for b in blocos:
+		if b.movendo or not mundo_ok(b.mundo):
+			continue
+		var dif: Vector2 = b.pos - pos
+		if dif.length() > 74.0:
+			continue
+		var eixo := Vector2.ZERO
+		if absf(entrada.x) > absf(entrada.y) and signf(entrada.x) == signf(dif.x) and absf(dif.y) < 34.0:
+			eixo = Vector2(signf(entrada.x), 0)
+		elif absf(entrada.y) >= absf(entrada.x) and signf(entrada.y) == signf(dif.y) and absf(dif.x) < 34.0:
+			eixo = Vector2(0, signf(entrada.y))
+		if eixo == Vector2.ZERO:
+			continue
+		if b.tipo == "pesado" and not tem_luvas:
+			mostrar_aviso("Pesado demais. Você precisa das Luvas de Pedra")
+			continue
+		var destino: Vector2 = b.pos + eixo * T
+		# destino livre?
+		var livre := true
+		for r in retangulos_solidos():
+			if r.position == Vector2(b.pos.x - 30, b.pos.y - 30):
+				continue
+			if Rect2(destino.x - 28, destino.y - 28, 56, 56).intersects(r):
+				livre = false
+		for outro in blocos:
+			if outro != b and mundo_ok(outro.mundo) and destino.distance_to(outro.pos) < 60.0:
+				livre = false
+		if livre:
+			b.alvo = destino
+			b.movendo = true
+			sfx("empurrar", 0.8)
+
+func atualizar_blocos(delta: float) -> void:
+	for b in blocos:
+		if b.movendo:
+			b.pos = b.pos.move_toward(b.alvo, 150.0 * delta)
+			if b.pos.distance_to(b.alvo) < 2.0:
+				b.pos = b.alvo
+				b.movendo = false
+				flags["bloco_" + area + "_" + b.id] = [b.pos.x, b.pos.y]
+
+func atualizar_interruptores() -> void:
+	for sw in interruptores:
+		var pressionado: bool = pos.distance_to(sw.pos) < 46.0
+		if not pressionado:
+			for b in blocos:
+				if mundo_ok(b.mundo) and b.pos.distance_to(sw.pos) < 46.0:
+					pressionado = true
+		if pressionado and not sw.pressionado:
+			sfx("interruptor")
+		sw.pressionado = pressionado
+	# puzzle 1: grade s2
+	if area == "s2" and not flags.get("grade_s2", false):
+		for sw in interruptores:
+			if sw.id == "sw_s2" and sw.pressionado:
+				abrir_grade("grade_s2")
+	# drenagem s3
+	if area == "s3" and not flags.get("drenado", false):
+		for sw in interruptores:
+			if sw.id == "sw_drena" and sw.pressionado:
+				flags["drenado"] = true
+				aguas.clear()
+				sfx("fenda", 0.8)
+				mostrar_aviso("O canal drenou no Reino da Luz")
+				objetivo = "Atravesse o canal na Luz e suba ao norte"
+				salvar_jogo()
+	# puzzle 3: dois sinais
+	if area == "s5" and not flags.get("grade_s5", false):
+		var a := false
+		var b := false
+		for sw in interruptores:
+			if sw.id == "sw_s5a": a = sw.pressionado
+			if sw.id == "sw_s5b": b = sw.pressionado
+		if a and b:
+			abrir_grade("grade_s5")
+
+func abrir_grade(id: String) -> void:
+	flags[id] = true
+	for p in portas:
+		if p.id == id:
+			p.aberta = true
+	sfx("porta")
+	tremer(0.4)
+	mostrar_aviso("Uma grade se ergueu")
+	salvar_jogo()
+
+func passear(e: Dictionary, delta: float, velocidade: float, raio_casa: float) -> void:
+	e.t += delta
+	if e.espera > 0.0:
+		e.espera -= delta
+		e.andando = false
 		return
-	transicao = true
-	var tw := create_tween()
-	tw.tween_property(fade, "color:a", 1.0, 0.22)
-	tw.tween_callback(func():
-		construir_interior(id)
-		interior_atual = id
-		reparentar_jogador(interior_no)
-		ajustar_camera_interior()
-		jogador_pos = Vector2(960, 905)
-		direcao = "costas"
-		porta_cooldown = 0.8
-		aplicar_plano(false)
-		mudar_estado("jogo")
-		mostrar_lugar(definicoes_interiores()[id].nome)
-		camera.position = Vector2(960, 590)
-		camera.reset_smoothing()
-		atualizar_jogador_sprite(0.0))
-	tw.tween_property(fade, "color:a", 0.0, 0.22)
-	tw.tween_callback(func(): transicao = false)
-
-func sair_interior() -> void:
-	if transicao:
+	if e.pos.distance_to(e.alvo) < 8.0:
+		e.espera = randf_range(1.2, 3.2)
+		e.alvo = e.casa + Vector2(randf_range(-raio_casa, raio_casa), randf_range(-raio_casa * 0.6, raio_casa * 0.6))
+		e.andando = false
 		return
-	transicao = true
-	var id_saida := interior_atual
-	var tw := create_tween()
-	tw.tween_property(fade, "color:a", 1.0, 0.22)
-	tw.tween_callback(func():
-		interior_atual = ""
-		reparentar_jogador(mundo_no)
-		ajustar_camera_vila()
-		for porta in portas:
-			if porta.id == id_saida:
-				jogador_pos = porta.base + Vector2(0, 95)
-		direcao = "frente"
-		porta_cooldown = 0.8
-		aplicar_plano(false)
-		mudar_estado("jogo")
-		camera.position = jogador_pos
-		camera.reset_smoothing()
-		atualizar_jogador_sprite(0.0))
-	tw.tween_property(fade, "color:a", 0.0, 0.22)
-	tw.tween_callback(func(): transicao = false)
+	var direcao: Vector2 = (e.alvo - e.pos).normalized()
+	e.dir = direcao
+	var antes: Vector2 = e.pos
+	e.pos = mover_entidade(e.pos, direcao * velocidade * delta, 18.0)
+	e.andando = e.pos.distance_to(antes) > 0.2
+	if not e.andando:
+		e.espera = 0.6
+		e.alvo = e.casa
 
-# ---------------------------------------------------------------- teste de touch
-# Injeta InputEventScreenTouch/Drag sinteticos e confere cada passo.
-# Rodar: godot --path . -- --teste-touch   (sai com codigo 0 se passar)
-func injetar_toque(pos: Vector2, indice: int, pressionado: bool) -> void:
-	var ev := InputEventScreenTouch.new()
-	ev.index = indice
-	# injeta em coordenadas de janela; o motor converte para o viewport,
-	# igual a um toque fisico no celular
-	ev.position = get_viewport().get_final_transform() * pos
-	ev.pressed = pressionado
-	Input.parse_input_event(ev)
+func atualizar_npcs(delta: float) -> void:
+	for n in npcs:
+		if pos.distance_to(n.pos) < 120.0:
+			n.andando = false
+			n.dir = (pos - n.pos).normalized()
+			n.t += delta
+		else:
+			passear(n, delta, 52.0, 150.0)
 
-func centro_botao(nome: String) -> Vector2:
-	# centro de toque dos botoes dele (direcional: braco da cruz)
-	var dpad: TextureRect = camada_touch.get_node("touch_dpad")
-	var centro := dpad.get_global_rect().get_center()
-	var braco := dpad.size.x * 0.34
-	match nome:
-		"touch_cima": return centro + Vector2(0, -braco)
-		"touch_baixo": return centro + Vector2(0, braco)
-		"touch_esquerda": return centro + Vector2(-braco, 0)
-		"touch_direita": return centro + Vector2(braco, 0)
-	var tr: TextureRect = camada_touch.get_node(nome)
-	return tr.get_global_rect().get_center()
+func atualizar_animais(delta: float) -> void:
+	for a in animais:
+		passear(a, delta, 78.0 if a.tipo == "gato" else 58.0, 190.0)
 
-func teste_ok(condicao: bool, rotulo: String) -> void:
-	print("TESTE_TOUCH ", "OK  " if condicao else "FALHA ", rotulo)
-	if not condicao:
-		teste_falhas.append(rotulo)
+func atualizar_inimigos(delta: float) -> void:
+	for e in inimigos:
+		e.t += delta
+		if e.flash > 0: e.flash -= delta
+		var dist: float = pos.distance_to(e.pos)
+		var movimento := Vector2.ZERO
+		match e.tipo:
+			"arqueiro", "aparicao":
+				if dist < 560.0 and dist > 300.0:
+					movimento = (pos - e.pos).normalized()
+				elif dist <= 260.0:
+					movimento = (e.pos - pos).normalized()
+				e.tiro_t -= delta
+				if dist < 620.0 and e.tiro_t <= 0.0:
+					e.tiro_t = randf_range(1.7, 2.4)
+					var vel: Vector2 = (pos - e.pos).normalized() * 330.0
+					projeteis.append({"pos": e.pos + Vector2(0, -46), "vel": vel,
+						"tipo": "flecha" if e.tipo == "arqueiro" else "magia", "t": 0.0, "dano": 1})
+					sfx("flecha", 0.7)
+			"geleia", "fogo":
+				if dist < 430.0:
+					var pulso := 0.55 + 0.45 * sin(e.t * 5.0)
+					movimento = (pos - e.pos).normalized() * pulso
+			"tanque", "gargula":
+				if dist < 520.0:
+					movimento = (pos - e.pos).normalized()
+			_:
+				if dist < 520.0:
+					movimento = (pos - e.pos).normalized()
+		if movimento != Vector2.ZERO:
+			e.dir = movimento.normalized()
+			e.pos = mover_entidade(e.pos, movimento * e.vel * delta, 20.0)
+		if e.knock.length() > 4.0:
+			e.pos = mover_entidade(e.pos, e.knock * delta, 20.0)
+			e.knock = e.knock.lerp(Vector2.ZERO, delta * 9.0)
+		if dist < 52.0:
+			sofrer_dano(e.dano, e.pos)
+	inimigos = inimigos.filter(func(e): return e.hp > 0)
 
-func processar_teste_touch(delta: float) -> void:
-	teste_tempo += delta
-	match teste_etapa:
+func atualizar_chefe(delta: float) -> void:
+	var c := chefe
+	c.t += delta
+	if c.flash > 0: c.flash -= delta
+	c.estado_t -= delta
+	var dist: float = pos.distance_to(c.pos)
+	var vel := 78.0 if c.fase == 1 else 118.0
+	match c.estado:
+		"persegue":
+			if dist > 110.0:
+				c.dir = (pos - c.pos).normalized()
+				c.pos = mover_entidade(c.pos, c.dir * vel * delta, 44.0)
+			if c.estado_t <= 0.0:
+				if dist < 240.0:
+					c.estado = "golpe"
+					c.estado_t = 0.65
+					sfx("chefe", 0.6)
+				else:
+					c.estado = "atira"
+					c.estado_t = 0.5
+		"golpe":
+			if c.estado_t <= 0.0:
+				tremer(0.55)
+				sfx("explosao-pedra")
+				for i in 18:
+					var ang := TAU * i / 18.0
+					particulas.append({"pos": c.pos + Vector2(cos(ang), sin(ang)) * 60.0,
+						"vel": Vector2(cos(ang), sin(ang)) * 190.0, "t": 0.0, "vida": 0.55,
+						"cor": Color(0.85, 0.75, 0.6), "tam": 6.0})
+				if dist < 210.0 and rolando_t < 0.0:
+					sofrer_dano(2, c.pos)
+				c.estado = "persegue"
+				c.estado_t = randf_range(1.4, 2.2) if c.fase == 1 else randf_range(0.9, 1.5)
+		"atira":
+			if c.estado_t <= 0.0:
+				var n := 3 if c.fase == 1 else 5
+				for i in n:
+					var ang: float = (pos - c.pos).angle() + (i - (n - 1) / 2.0) * 0.22
+					projeteis.append({"pos": c.pos + Vector2(0, -80), "vel": Vector2(cos(ang), sin(ang)) * 320.0,
+						"tipo": "pedra", "t": 0.0, "dano": 1})
+				sfx("flecha", 0.8)
+				c.estado = "persegue"
+				c.estado_t = randf_range(1.6, 2.4)
+	c.invoca_t -= delta
+	if c.invoca_t <= 0.0 and inimigos.size() < 3:
+		c.invoca_t = 11.0
+		criar_inimigo("geleia" if c.fase == 1 else "fogo", c.pos + Vector2(randf_range(-260, 260), 120))
+	if dist < 86.0:
+		sofrer_dano(2, c.pos)
+	chefe = c
+
+func atualizar_projeteis(delta: float) -> void:
+	for p in projeteis:
+		p.t += delta
+		p.pos += p.vel * delta
+		if circulo_colide(p.pos, 6.0):
+			p.t = 99.0
+		if p.pos.distance_to(pos + Vector2(0, -40)) < 42.0 and rolando_t < 0.0:
+			sofrer_dano(p.dano, p.pos - p.vel.normalized() * 60.0)
+			p.t = 99.0
+	projeteis = projeteis.filter(func(p): return p.t < 3.0)
+
+func atualizar_coletaveis(delta: float) -> void:
+	for c in coletaveis:
+		c.t += delta
+		if c.pos.distance_to(pos) < 130.0:
+			c.pos = c.pos.move_toward(pos, 340.0 * delta)
+		if c.pos.distance_to(pos) < 44.0:
+			c.t = 99.0
+			match c.tipo:
+				"moeda": moedas += 1; sfx("chave", 0.5)
+				"gema": gemas += 1; sfx("chave", 0.7)
+				"coracao":
+					vida = mini(vida_max, vida + 2)
+					sfx("coracao")
+	coletaveis = coletaveis.filter(func(c): return c.t < 20.0)
+
+func sofrer_dano(qtd: int, origem: Vector2) -> void:
+	if invencivel > 0.0 or rolando_t >= 0.0 or estado != "jogo":
+		return
+	vida -= qtd
+	invencivel = 1.1
+	knock = (pos - origem).normalized() * 380.0
+	sfx("dano")
+	tremer(0.3)
+	if vida <= 0:
+		vida = 0
+		estado = "gameover"
+		sfx("gameover")
+		tocar_musica("menu-tema")
+
+func atacar() -> void:
+	if ataque_t >= 0.0 or rolando_t >= 0.0:
+		return
+	ataque_t = 0.0
+	ataque_dir = Vector2(dir.x, 0) if absf(dir.x) > absf(dir.y) else Vector2(0, dir.y)
+	if ataque_dir == Vector2.ZERO:
+		ataque_dir = Vector2.DOWN
+	sfx("espada")
+	var centro := pos + ataque_dir * 86.0 + Vector2(0, -40)
+	for e in inimigos:
+		if e.pos.distance_to(centro) < 96.0:
+			e.hp -= 2
+			e.flash = 0.18
+			e.knock = ataque_dir * 330.0
+			if e.hp <= 0:
+				derrotar_inimigo(e)
+	if chefe_ativo and chefe.pos.distance_to(centro) < 150.0:
+		chefe.hp -= 2
+		chefe.flash = 0.18
+		sfx("explosao-pedra", 0.5)
+		if chefe.hp <= 30 and chefe.fase == 1:
+			chefe.fase = 2
+			sfx("chefe")
+			tremer(0.8)
+			mostrar_aviso("A Vigília arrasta você para as Cinzas")
+			if not plano_cinzas:
+				fenda_t = 0.0
+				fenda_para_cinzas = true
+				sfx("fenda")
+		elif chefe.hp <= 0:
+			derrotar_chefe()
+	# arbustos cortaveis
+	for o in objetos:
+		if "arbusto-cortavel" in o.tex and o.pos.distance_to(centro) < 90.0:
+			o.tex = "cenario/arbusto-cortado.png"
+			o.coll = Rect2()
+			coletaveis.append({"tipo": "moeda" if randf() < 0.6 else "coracao", "pos": o.pos, "t": 0.0})
+
+func derrotar_inimigo(e: Dictionary) -> void:
+	sfx("explosao-pedra", 0.6)
+	for i in 14:
+		particulas.append({"pos": e.pos + Vector2(randf_range(-30, 30), randf_range(-70, 0)),
+			"vel": Vector2(randf_range(-90, 90), randf_range(-140, -20)), "t": 0.0, "vida": 0.6,
+			"cor": Color(0.8, 0.7, 1.0) if plano_cinzas else Color(1.0, 0.85, 0.5), "tam": 5.0})
+	var sorte := randf()
+	if sorte < 0.45:
+		coletaveis.append({"tipo": "moeda", "pos": e.pos, "t": 0.0})
+	elif sorte < 0.65:
+		coletaveis.append({"tipo": "coracao", "pos": e.pos, "t": 0.0})
+	elif sorte < 0.78:
+		coletaveis.append({"tipo": "gema", "pos": e.pos, "t": 0.0})
+
+func derrotar_chefe() -> void:
+	chefe_ativo = false
+	flags["chefe_derrotado"] = true
+	tremer(1.0)
+	sfx("explosao-pedra")
+	sfx("vitoria")
+	tocar_musica("dungeon-santuario")
+	bau("bau_final", 15 * T, 5 * T, "final", "itens/bau-real-fechado.png")
+	objetivo = "Abra o baú do Guardião"
+	mostrar_aviso("A Vigília de Pedra caiu")
+	salvar_jogo()
+
+func rolar() -> void:
+	if rolando_t >= 0.0 or ataque_t >= 0.0:
+		return
+	rolando_t = 0.0
+	rolar_dir = dir if dir != Vector2.ZERO else Vector2.DOWN
+	invencivel = maxf(invencivel, 0.42)
+	sfx("passo", 0.8)
+
+func interagir() -> void:
+	# baus
+	for b in baus:
+		if not b.aberto and pos.distance_to(b.pos + Vector2(0, 40)) < 110.0:
+			abrir_bau(b)
+			return
+	# portas trancadas
+	for p in portas:
+		if not p.aberta and pos.distance_to(p.pos + Vector2(0, 60)) < 130.0:
+			if p.tipo == "chave" and chaves > 0:
+				chaves -= 1
+				flags[p.id] = true
+				p.aberta = true
+				sfx("porta")
+				mostrar_aviso("A chave girou. Porta aberta")
+				salvar_jogo()
+			elif p.tipo == "chefe" and chave_chefe:
+				flags[p.id] = true
+				p.aberta = true
+				sfx("porta")
+				tremer(0.5)
+				mostrar_aviso("A Chave do Guardião abriu a câmara")
+				salvar_jogo()
+			elif p.tipo == "grade":
+				mostrar_aviso("Grade pesada. Algo precisa ergue-la")
+				sfx("fenda-negada", 0.6)
+			else:
+				mostrar_aviso("Trancada. Falta a chave certa")
+				sfx("fenda-negada", 0.6)
+			return
+	# npcs
+	for n in npcs:
+		if pos.distance_to(n.pos) < 130.0:
+			iniciar_dialogo(n.nome, falas(n.falas))
+			return
+	# placas
+	for pl in placas:
+		if pos.distance_to(pl.pos) < 120.0:
+			iniciar_dialogo(pl.titulo, [pl.texto])
+			return
+
+func abrir_bau(b: Dictionary) -> void:
+	b.aberto = true
+	b.anim = 0.01
+	flags[b.id] = true
+	sfx("bau")
+	match b.conteudo:
+		"bussola":
+			tem_bussola = true
+			objetivo = "Use a bússola e entre no Santuário da Terra ao sul"
+			mostrar_item("itens/bussola-rachada.png", "Bússola de Vidro",
+				"A bússola rachada abre fendas entre a Luz e as Cinzas. Aperte X para trocar de plano.")
+		"luvas":
+			tem_luvas = true
+			objetivo = "Empurre os blocos pesados do norte"
+			mostrar_item("itens/luvas-pedra.png", "Luvas de Pedra",
+				"Força de montanha nas mãos. Agora você empurra blocos pesados.")
+		"chave":
+			chaves += 1
+			mostrar_item("itens/chave.png", "Chave Pequena", "Abre uma porta trancada do santuário.")
+		"chave_chefe":
+			chave_chefe = true
+			objetivo = "Abra a câmara do Guardião ao norte"
+			mostrar_item("itens/chave-chefe-1.png", "Chave do Guardião", "Pesada e antiga. Abre a porta do chefe.")
+		"coracao":
+			vida_max += 2
+			vida = vida_max
+			mostrar_item("itens/coracao.png", "Coração de Pedra", "Sua vida máxima aumentou.")
+		"pocao":
+			vida = vida_max
+			moedas += 20
+			mostrar_item("itens/pocao-vermelha-1.png", "Poção Rubra", "Vida restaurada e 20 moedas de bônus.")
+		"final":
+			mostrar_item("itens/mapa-pergaminho-1.png", "Mapa de Eldan",
+				"A caligrafia do mestre: o próximo santuário dorme sob o lago. Venha sozinho, Lior.")
+			dialogo_ao_fechar = "final"
+	salvar_jogo()
+
+func mostrar_item(textura: String, titulo: String, texto: String) -> void:
+	item_obtido = {"tex": textura, "titulo": titulo, "texto": texto}
+	item_t = 0.0
+
+func executar_acao_dialogo(acao: String) -> void:
+	if acao == "final":
+		estado = "final"
+		sfx("vitoria")
+		tocar_musica("menu-tema")
+
+func iniciar_dialogo(nome: String, falas_lista: Array) -> void:
+	dialogo_nome = nome
+	dialogo_falas = falas_lista
+	dialogo_i = 0
+	estado = "dialogo"
+	sfx("clique", 0.6)
+
+func falas(quem: String) -> Array:
+	match quem:
+		"bram":
+			if not tem_bussola:
+				return ["Lior! Seu mestre sumiu faz três dias e a oficina dele cheira a cinza fria.",
+					"Ele falava de uma bússola de vidro escondida na clareira nordeste da floresta.",
+					"Pegue-a antes que os saqueadores achem. E leve a espada afiada, ouviu?"]
+			return ["Então a bússola é real... O reflexo da vila me dá arrepios, mas confio em você.",
+				"O Santuário da Terra fica ao sul da floresta. Boa sorte, cartógrafo."]
+		"tilda":
+			return ["Sente, coma algo. Eldan passou aqui na véspera, desenhando mapas no guardanapo.",
+				"Ele disse: se eu sumir, o santuário guarda a pista. Dramático como sempre."]
+		"gorin":
+			return ["Sua lâmina está boa, Lior. O problema é quem segura.",
+				"Rolar salva mais que escudo. Aperte Shift e saia da frente das pedradas.",
+				"Bloco pesado não se empurra no braço. No santuário há luvas antigas para isso."]
+		"rurik":
+			return ["A guarda viu luzes roxas na floresta. Fendas, dizem os velhos.",
+				"Se trocar de plano e o chão estiver ocupado, a fenda se fecha. Não force."]
+		"lysa":
+			return ["Poções de cura, de coragem e de não virar cinza. A última está em falta.",
+				"Nas Cinzas, os bichos mudam: lobo no lugar de saqueador, aparição no lugar de arqueiro."]
+	return ["..."]
+
+# ---------------------------------------------------------------- entrada
+func _input(event: InputEvent) -> void:
+	if capturando_tecla != "" and event is InputEventKey and event.pressed:
+		teclas[capturando_tecla] = event.physical_keycode
+		capturando_tecla = ""
+		configurar_entrada()
+		salvar_ajustes()
+		sfx("clique")
+		return
+	if event is InputEventScreenTouch:
+		usar_touch = true
+		if event.pressed:
+			toques[event.index] = event.position
+			toque_pressionado(event.position, event.index)
+		else:
+			toques.erase(event.index)
+			if event.index == joy_id:
+				joy_ativo = false
+				joy_id = -1
+				joy_vec = Vector2.ZERO
+	if event is InputEventScreenDrag:
+		toques[event.index] = event.position
+		if event.index == joy_id:
+			joy_vec = (event.position - joy_base) / 90.0
+			if joy_vec.length() > 1.0:
+				joy_vec = joy_vec.normalized()
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if not usar_touch:
+			toque_pressionado(event.position, 99)
+	if event is InputEventKey and event.pressed and not event.echo:
+		tecla_pressionada(event)
+	if event is InputEventJoypadButton and event.pressed:
+		botao_gamepad(event.button_index)
+
+func tecla_pressionada(event: InputEventKey) -> void:
+	match estado:
+		"titulo":
+			estado = "menu"
+			menu_i = 0
+			sfx("clique")
+		"menu":
+			if event.is_action("mover_cima"): menu_i = wrapi(menu_i - 1, 0, 5); sfx("clique", 0.6)
+			elif event.is_action("mover_baixo"): menu_i = wrapi(menu_i + 1, 0, 5); sfx("clique", 0.6)
+			elif event.is_action("falar") or event.keycode == KEY_ENTER or event.keycode == KEY_Z:
+				escolher_menu(menu_i)
+		"intro":
+			avancar_intro()
+		"comojogar":
+			estado = "menu"
+		"jogo":
+			if event.is_action("atacar"): atacar()
+			elif event.is_action("bussola"): trocar_mundo()
+			elif event.is_action("rolar"): rolar()
+			elif event.is_action("falar"): interagir()
+			elif event.is_action("pausa"):
+				estado = "pausa"
+				pausa_i = 0
+				sfx("clique")
+		"dialogo":
+			if event.is_action("falar") or event.is_action("atacar") or event.keycode == KEY_ENTER:
+				avancar_dialogo()
+		"pausa":
+			if event.is_action("mover_cima"): pausa_i = wrapi(pausa_i - 1, 0, 5); sfx("clique", 0.6)
+			elif event.is_action("mover_baixo"): pausa_i = wrapi(pausa_i + 1, 0, 5); sfx("clique", 0.6)
+			elif event.is_action("falar") or event.keycode == KEY_ENTER or event.keycode == KEY_Z:
+				escolher_pausa(pausa_i)
+			elif event.is_action("pausa"):
+				estado = "jogo"
+		"ajustes":
+			tecla_ajustes(event)
+		"gameover":
+			if event.is_action("falar") or event.keycode == KEY_ENTER:
+				renascer()
+		"final":
+			if event.is_action("falar") or event.keycode == KEY_ENTER:
+				estado = "menu"
+				menu_i = 0
+
+func botao_gamepad(botao: int) -> void:
+	var ev := InputEventKey.new()
+	match botao:
+		JOY_BUTTON_DPAD_UP: ev.physical_keycode = KEY_W
+		JOY_BUTTON_DPAD_DOWN: ev.physical_keycode = KEY_S
+		JOY_BUTTON_A: ev.physical_keycode = teclas.falar
+		JOY_BUTTON_X: ev.physical_keycode = teclas.atacar
+		JOY_BUTTON_Y: ev.physical_keycode = teclas.bussola
+		JOY_BUTTON_B: ev.physical_keycode = teclas.rolar
+		JOY_BUTTON_START: ev.physical_keycode = teclas.pausa
+		_: return
+	ev.pressed = true
+	tecla_pressionada(ev)
+
+func avancar_dialogo() -> void:
+	dialogo_i += 1
+	sfx("clique", 0.5)
+	if dialogo_i >= dialogo_falas.size():
+		estado = "jogo"
+		if objetivo == "Fale com os moradores da vila" and dialogo_nome in ["Bram", "Tilda", "Gorin"]:
+			objetivo = "Busque a Bússola de Vidro na clareira nordeste da floresta"
+
+func avancar_intro() -> void:
+	intro_i += 1
+	sfx("clique", 0.6)
+	if intro_i >= 4:
+		intro_i = 0
+		estado = "jogo"
+		tocar_musica(musica_da_area())
+		mostrar_lugar("Vila de Aethel")
+
+func escolher_menu(i: int) -> void:
+	sfx("clique")
+	match i:
 		0:
-			if teste_tempo > 0.6:
-				teste_ok(estado == "titulo", "comeca na tela de titulo")
-				injetar_toque(Vector2(960, 700), 0, true)
-				injetar_toque(Vector2(960, 700), 0, false)
-				teste_etapa = 1
-				teste_tempo = 0.0
+			novo_jogo()
+			intro_i = 0
+			estado = "intro"
 		1:
-			if teste_tempo > 0.3:
-				teste_ok(estado == "menu", "toque no titulo abre o menu")
-				var centro: Vector2 = botoes_menu[0].get_global_rect().get_center()
-				injetar_toque(centro, 0, true)
-				injetar_toque(centro, 0, false)
-				teste_etapa = 2
-				teste_tempo = 0.0
+			if existe_save() and carregar_jogo():
+				entrar_area(area, pos)
+				estado = "jogo"
+			else:
+				mostrar_aviso("Nenhum jogo salvo ainda")
 		2:
-			if teste_tempo > 0.3:
-				teste_ok(estado == "jogo" and camada_touch.visible, "toque em Novo Jogo entra na vila com botoes touch")
-				teste_pos_antes = jogador_pos
-				injetar_toque(centro_botao("touch_direita"), 0, true)
-				teste_etapa = 3
-				teste_tempo = 0.0
+			estado = "comojogar"
 		3:
-			if teste_tempo > 0.25:
-				# multitoque: com o D-pad segurado (dedo 0), toca a bussola (dedo 1)
-				injetar_toque(centro_botao("touch_bussola"), 1, true)
-				injetar_toque(centro_botao("touch_bussola"), 1, false)
-				teste_etapa = 4
-				teste_tempo = 0.0
+			estado = "ajustes"
+			ajustes_i = 0
 		4:
-			if teste_tempo > 0.45:
-				teste_ok(plano_cinzas, "botao A touch troca para as Cinzas com D-pad segurado (multitoque)")
-				teste_ok(jogador_pos.x > teste_pos_antes.x + 60.0, "D-pad touch move o Lior para a direita")
-				injetar_toque(centro_botao("touch_direita"), 0, false)
-				injetar_toque(centro_botao("touch_bussola"), 1, true)
-				injetar_toque(centro_botao("touch_bussola"), 1, false)
-				injetar_toque(centro_botao("touch_atacar"), 1, true)
-				injetar_toque(centro_botao("touch_atacar"), 1, false)
-				teste_etapa = 5
-				teste_tempo = 0.0
-		5:
-			if teste_tempo > 0.1:
-				teste_ok(not plano_cinzas, "botao A touch volta para a Luz")
-				teste_ok(atacando > 0.0, "botao B touch ataca")
-				# vai para perto da Nara e fala com o botao X touch
-				jogador_pos = Vector2(1060, 1180)
-				teste_etapa = 6
-				teste_tempo = 0.0
-		6:
-			if teste_tempo > 0.5:
-				injetar_toque(centro_botao("touch_falar"), 0, true)
-				injetar_toque(centro_botao("touch_falar"), 0, false)
-				teste_etapa = 7
-				teste_tempo = 0.0
-		7:
-			if teste_tempo > 0.3:
-				teste_ok(estado == "dialogo", "botao X touch abre dialogo com a Nara")
-				injetar_toque(Vector2(960, 500), 0, true)
-				injetar_toque(Vector2(960, 500), 0, false)
-				teste_etapa = 8
-				teste_tempo = 0.0
-		8:
-			if teste_tempo > 0.3:
-				teste_ok(estado == "dialogo" and dialogo_indice == 1, "toque na tela avanca o dialogo")
-				injetar_toque(Vector2(960, 500), 0, true)
-				injetar_toque(Vector2(960, 500), 0, false)
-				teste_etapa = 9
-				teste_tempo = 0.0
-		9:
-			if teste_tempo > 0.3:
-				teste_ok(estado == "jogo", "toque fecha o dialogo e volta ao jogo")
-				# entra na loja pela porta andando para cima com o D-pad touch
-				jogador_pos = Vector2(1080, 620)
-				injetar_toque(centro_botao("touch_cima"), 0, true)
-				teste_etapa = 10
-				teste_tempo = 0.0
-		10:
-			if teste_tempo > 1.6:
-				injetar_toque(centro_botao("touch_cima"), 0, false)
-				teste_ok(interior_atual == "loja", "andar ate a porta entra no interior da loja")
-				# sai pela porta andando para baixo
-				injetar_toque(centro_botao("touch_baixo"), 0, true)
-				teste_etapa = 11
-				teste_tempo = 0.0
-		11:
-			if teste_tempo > 1.6:
-				injetar_toque(centro_botao("touch_baixo"), 0, false)
-				teste_ok(interior_atual == "", "andar ate a porta do interior volta para a vila")
-				print("TESTE_TOUCH RESULTADO: ", "PASSOU" if teste_falhas.is_empty() else "FALHOU " + str(teste_falhas))
-				get_tree().quit(0 if teste_falhas.is_empty() else 1)
+			get_tree().quit()
+
+func escolher_pausa(i: int) -> void:
+	sfx("clique")
+	match i:
+		0: estado = "jogo"
+		1:
+			salvar_jogo()
+			mostrar_aviso("Jogo salvo")
+			estado = "jogo"
+		2:
+			estado = "comojogar"
+		3:
+			estado = "ajustes"
+			ajustes_i = 0
+		4:
+			salvar_jogo()
+			estado = "menu"
+			menu_i = 0
+			tocar_musica("menu-tema")
+
+func tecla_ajustes(event: InputEventKey) -> void:
+	var total := 9
+	if event.is_action("mover_cima"): ajustes_i = wrapi(ajustes_i - 1, 0, total)
+	elif event.is_action("mover_baixo"): ajustes_i = wrapi(ajustes_i + 1, 0, total)
+	elif event.is_action("mover_esquerda") or event.is_action("mover_direita"):
+		var d := -0.1 if event.is_action("mover_esquerda") else 0.1
+		if ajustes_i == 0:
+			vol_musica = clampf(vol_musica + d, 0.0, 1.0)
+			musica_player.volume_db = linear_to_db(maxf(vol_musica, 0.001)) - 4.0
+		elif ajustes_i == 1:
+			vol_sfx = clampf(vol_sfx + d, 0.0, 1.0)
+			sfx("clique")
+		salvar_ajustes()
+	elif event.is_action("falar") or event.keycode == KEY_ENTER:
+		match ajustes_i:
+			2:
+				tela_cheia = not tela_cheia
+				if not OS.has_feature("android"):
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if tela_cheia else DisplayServer.WINDOW_MODE_WINDOWED)
+				salvar_ajustes()
+			3: capturando_tecla = "atacar"
+			4: capturando_tecla = "bussola"
+			5: capturando_tecla = "rolar"
+			6: capturando_tecla = "falar"
+			7: capturando_tecla = "pausa"
+			8: estado = "menu" if area == "" else "pausa"
+	elif event.is_action("pausa"):
+		estado = "menu" if chefe_ativo == false and tempo_jogo == 0.0 else "pausa"
+
+func renascer() -> void:
+	vida = vida_max
+	plano_cinzas = checkpoint.cinzas
+	entrar_area(checkpoint.area, checkpoint.pos)
+	estado = "jogo"
+	invencivel = 1.5
+	salvar_jogo()
+
+# botoes touch calculados no desenho; aqui so o toque
+func toque_pressionado(p: Vector2, indice: int) -> void:
+	var tela := get_viewport_rect().size
+	match estado:
+		"titulo":
+			estado = "menu"
+			menu_i = 0
+			sfx("clique")
+		"menu":
+			var itens := menu_itens()
+			for i in itens.size():
+				if rect_menu_item(i, tela).has_point(p):
+					menu_i = i
+					escolher_menu(i)
+					return
+		"intro":
+			avancar_intro()
+		"comojogar", "final":
+			estado = "menu"
+		"gameover":
+			renascer()
+		"dialogo":
+			avancar_dialogo()
+		"pausa":
+			for i in 5:
+				if rect_menu_item(i, tela).has_point(p):
+					pausa_i = i
+					escolher_pausa(i)
+					return
+		"ajustes":
+			for i in 9:
+				if rect_ajuste_item(i, tela).has_point(p):
+					ajustes_i = i
+					var ev := InputEventKey.new()
+					ev.physical_keycode = KEY_ENTER
+					ev.pressed = true
+					tecla_ajustes(ev)
+					return
+		"jogo":
+			# botoes de acao a direita
+			for nome in botoes_touch:
+				if botoes_touch[nome].has_point(p):
+					match nome:
+						"atacar": atacar()
+						"bussola": trocar_mundo()
+						"rolar": rolar()
+						"falar": interagir()
+						"pausa":
+							estado = "pausa"
+							pausa_i = 0
+					return
+			# joystick a esquerda
+			if p.x < tela.x * 0.45 and p.y > tela.y * 0.35:
+				joy_ativo = true
+				joy_id = indice
+				joy_base = p
+				joy_vec = Vector2.ZERO
+
+func menu_itens() -> Array:
+	return ["Novo Jogo", "Continuar", "Como Jogar", "Ajustes", "Sair"]
+
+func rect_menu_item(i: int, tela: Vector2) -> Rect2:
+	return Rect2(tela.x / 2.0 - 260, tela.y * 0.52 + i * 86.0, 520, 72)
+
+func rect_ajuste_item(i: int, tela: Vector2) -> Rect2:
+	return Rect2(tela.x / 2.0 - 380, tela.y * 0.24 + i * 72.0, 760, 60)
+
+# ---------------------------------------------------------------- desenho
+func desenhar_texto(texto: String, p: Vector2, tamanho: int, cor := Color(1, 0.96, 0.84), centro := false, sombra := true) -> void:
+	var largura := fonte.get_string_size(texto, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho).x
+	var inicio := p - Vector2(largura / 2.0, 0) if centro else p
+	if sombra:
+		draw_string(fonte, inicio + Vector2(2, 3), texto, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho, Color(0, 0, 0, 0.65))
+	draw_string(fonte, inicio, texto, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho, cor)
+
+func desenhar_sprite(caminho: String, base: Vector2, altura: float, cor := Color.WHITE, espelhar := false) -> void:
+	var t := tex(caminho)
+	if t == null:
+		return
+	var largura := altura * float(t.get_width()) / float(t.get_height())
+	var rect := Rect2(base.x - largura / 2.0, base.y - altura, largura, altura)
+	if espelhar:
+		draw_set_transform(Vector2(base.x * 2.0, 0), 0, Vector2(-1, 1))
+		draw_texture_rect(t, rect, false, cor)
+		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	else:
+		draw_texture_rect(t, rect, false, cor)
+
+func sombra(base: Vector2, largura: float) -> void:
+	var pontos := PackedVector2Array()
+	for i in 20:
+		var ang := TAU * i / 20.0
+		pontos.append(base + Vector2(cos(ang) * largura / 2.0, sin(ang) * largura / 6.0))
+	draw_colored_polygon(pontos, Color(0, 0, 0, 0.28))
+
+func tint_mundo() -> Color:
+	return Color(0.62, 0.58, 0.78) if plano_cinzas else Color.WHITE
+
+func _draw() -> void:
+	var tela := get_viewport_rect().size
+	match estado:
+		"titulo": desenhar_titulo(tela)
+		"menu": desenhar_menu(tela)
+		"intro": desenhar_intro(tela)
+		"comojogar": desenhar_comojogar(tela)
+		"ajustes": desenhar_ajustes(tela)
+		"gameover":
+			desenhar_mundo(tela)
+			draw_rect(Rect2(Vector2.ZERO, tela), Color(0.08, 0.02, 0.12, 0.78))
+			desenhar_texto("Lior caiu nas cinzas...", tela / 2.0 + Vector2(0, -40), 64, Color(1, 0.75, 0.7), true)
+			desenhar_texto("Toque ou aperte Enter para acordar no último ponto salvo", tela / 2.0 + Vector2(0, 40), 34, Color.WHITE, true)
+		"final": desenhar_final(tela)
+		_:
+			desenhar_mundo(tela)
+			desenhar_hud(tela)
+			if estado == "dialogo":
+				desenhar_dialogo(tela)
+			if estado == "pausa":
+				desenhar_pausa(tela)
+	if transicao_t >= 0.0:
+		var a := sin(minf(transicao_t / 0.9, 1.0) * PI)
+		draw_rect(Rect2(Vector2.ZERO, tela), Color(0, 0, 0, a))
+	if fenda_t >= 0.0:
+		var p := minf(fenda_t / 0.65, 1.0)
+		var a := sin(p * PI) * 0.55
+		var cor := Color(0.45, 0.3, 0.85, a) if fenda_para_cinzas else Color(1.0, 0.8, 0.4, a)
+		draw_rect(Rect2(Vector2.ZERO, tela), cor)
+		var centro := pos - camera + tela / 2.0
+		for i in 3:
+			draw_arc(centro + Vector2(0, -50), 40.0 + p * 190.0 + i * 26.0, tempo * 6.0, tempo * 6.0 + 4.4, 40, Color(1, 1, 1, a), 5.0)
+
+func desenhar_fundo_titulo(tela: Vector2) -> void:
+	var t := tex("res://assets/ui/titulo.jpg")
+	var escala := maxf(tela.x / t.get_width(), tela.y / t.get_height())
+	var tam := Vector2(t.get_width(), t.get_height()) * escala
+	draw_texture_rect(t, Rect2((tela - tam) / 2.0, tam), false)
+	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.05, 0.04, 0.12, 0.25))
+
+func desenhar_titulo(tela: Vector2) -> void:
+	desenhar_fundo_titulo(tela)
+	var pulso := 0.75 + 0.25 * sin(tempo * 3.0)
+	desenhar_texto("TOQUE PARA INICIAR", Vector2(tela.x / 2.0, tela.y * 0.82), 52, Color(1, 0.92, 0.65, pulso), true)
+	desenhar_texto("FSV Studio  •  Um jogo de Fabrício", Vector2(tela.x / 2.0, tela.y - 42), 30, Color(1, 1, 1, 0.85), true)
+	desenhar_texto(VERSAO, Vector2(tela.x - 90, tela.y - 42), 28, Color(1, 1, 1, 0.7), true)
+
+func desenhar_botao_menu(texto: String, rect: Rect2, selecionado: bool, habilitado := true) -> void:
+	var fundo := Color(0.16, 0.11, 0.28, 0.92) if not selecionado else Color(0.45, 0.3, 0.12, 0.97)
+	draw_rect(rect, fundo)
+	draw_rect(rect, Color(1, 0.8, 0.4) if selecionado else Color(0.65, 0.52, 0.3), false, 4.0)
+	if selecionado:
+		desenhar_sprite("res://assets/itens/gema-verde.png", Vector2(rect.position.x + 44, rect.position.y + rect.size.y - 8), 46)
+	var cor := Color(1, 0.94, 0.75) if habilitado else Color(0.55, 0.52, 0.5)
+	desenhar_texto(texto, Vector2(rect.position.x + rect.size.x / 2.0, rect.position.y + rect.size.y / 2.0 + 17), 44, cor, true)
+
+func desenhar_menu(tela: Vector2) -> void:
+	desenhar_fundo_titulo(tela)
+	var itens := menu_itens()
+	for i in itens.size():
+		desenhar_botao_menu(itens[i], rect_menu_item(i, tela), i == menu_i, i != 1 or existe_save())
+	desenhar_texto("Setas ou toque para escolher  •  Enter confirma", Vector2(tela.x / 2.0, tela.y - 40), 30, Color(1, 1, 1, 0.8), true)
+
+func desenhar_intro(tela: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.05, 0.04, 0.1))
+	var paineis := [
+		["res://assets/ui/titulo.jpg", "Há séculos, Aethel foi partido em dois para conter uma calamidade: o Reino da Luz, vivo e verde, e o Vale das Cinzas, um reflexo onde o tempo parou."],
+		["res://assets/cenario/oficina-eldan.png", "Lior, aprendiz de cartógrafo, acordou e o Mestre Eldan havia sumido. Sobre a mesa, mapas pela metade e cheiro de cinza fria."],
+		["res://assets/itens/bussola-rachada.png", "Na floresta, uma bússola de vidro rachada espera. Ela abre fendas entre os dois planos. O que está preso num mundo pode estar livre no outro."],
+		["res://assets/cenario/fonte.png", "A busca pelo mestre começa na vila. Fale com os moradores, ache a bússola e desça ao Santuário da Terra."],
+	]
+	var p = paineis[mini(intro_i, 3)]
+	var t: Texture2D = tex(p[0])
+	var area_img := Rect2(tela.x * 0.18, tela.y * 0.08, tela.x * 0.64, tela.y * 0.56)
+	var escala := minf(area_img.size.x / t.get_width(), area_img.size.y / t.get_height())
+	var tam := Vector2(t.get_width(), t.get_height()) * escala
+	draw_texture_rect(t, Rect2(area_img.position + (area_img.size - tam) / 2.0, tam), false)
+	draw_rect(Rect2(area_img.position + (area_img.size - tam) / 2.0, tam), Color(1, 0.8, 0.4), false, 4.0)
+	desenhar_texto_quebrado(p[1], Rect2(tela.x * 0.14, tela.y * 0.7, tela.x * 0.72, 150), 38, Color(1, 0.96, 0.86))
+	desenhar_texto("Toque ou Enter para continuar  (" + str(intro_i + 1) + "/4)", Vector2(tela.x / 2.0, tela.y - 44), 30, Color(1, 1, 1, 0.75), true)
+
+func desenhar_texto_quebrado(texto: String, rect: Rect2, tamanho: int, cor: Color) -> void:
+	var palavras := texto.split(" ")
+	var linha := ""
+	var y := rect.position.y + tamanho
+	for palavra in palavras:
+		var teste := linha + (" " if linha != "" else "") + palavra
+		if fonte.get_string_size(teste, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho).x > rect.size.x and linha != "":
+			desenhar_texto(linha, Vector2(rect.position.x + rect.size.x / 2.0, y), tamanho, cor, true)
+			y += tamanho * 1.25
+			linha = palavra
+		else:
+			linha = teste
+	if linha != "":
+		desenhar_texto(linha, Vector2(rect.position.x + rect.size.x / 2.0, y), tamanho, cor, true)
+
+func desenhar_comojogar(tela: Vector2) -> void:
+	desenhar_fundo_titulo(tela)
+	draw_rect(Rect2(tela.x * 0.14, tela.y * 0.1, tela.x * 0.72, tela.y * 0.8), Color(0.08, 0.06, 0.16, 0.94))
+	draw_rect(Rect2(tela.x * 0.14, tela.y * 0.1, tela.x * 0.72, tela.y * 0.8), Color(1, 0.8, 0.4), false, 4.0)
+	desenhar_texto("Como Jogar", Vector2(tela.x / 2.0, tela.y * 0.1 + 72), 58, Color(1, 0.9, 0.6), true)
+	var linhas := [
+		"PC: WASD ou setas andam em 8 direções",
+		"Z ou J ataca  •  X ou K usa a bússola  •  Shift ou L rola",
+		"E fala, lê placas e abre baús e portas  •  Esc pausa",
+		"Gamepad: analógico anda, X ataca, Y bússola, B rola, A fala",
+		"Android: joystick dourado à esquerda, botões à direita",
+		"A bússola troca entre Luz e Cinzas na mesma posição.",
+		"Se houver algo sólido no outro plano, a fenda se fecha.",
+		"Empurre blocos andando contra eles. Blocos pesados pedem as Luvas de Pedra.",
+		"O jogo salva sozinho em pontos seguros e no menu de pausa.",
+	]
+	for i in linhas.size():
+		desenhar_texto(linhas[i], Vector2(tela.x / 2.0, tela.y * 0.1 + 150 + i * 62), 36, Color(1, 0.96, 0.86), true)
+	desenhar_texto("Toque para voltar", Vector2(tela.x / 2.0, tela.y * 0.9 - 26), 30, Color(1, 1, 1, 0.75), true)
+
+func desenhar_ajustes(tela: Vector2) -> void:
+	desenhar_fundo_titulo(tela)
+	draw_rect(Rect2(tela.x / 2.0 - 430, tela.y * 0.16, 860, tela.y * 0.74), Color(0.08, 0.06, 0.16, 0.95))
+	draw_rect(Rect2(tela.x / 2.0 - 430, tela.y * 0.16, 860, tela.y * 0.74), Color(1, 0.8, 0.4), false, 4.0)
+	desenhar_texto("Ajustes", Vector2(tela.x / 2.0, tela.y * 0.16 + 66), 56, Color(1, 0.9, 0.6), true)
+	var nomes_teclas := {"atacar": "Atacar", "bussola": "Bússola", "rolar": "Rolar", "falar": "Falar", "pausa": "Pausa"}
+	var itens := ["Música: " + str(int(vol_musica * 100)) + "%",
+		"Efeitos: " + str(int(vol_sfx * 100)) + "%",
+		"Tela cheia: " + ("Sim" if tela_cheia else "Não")]
+	for acao in ["atacar", "bussola", "rolar", "falar", "pausa"]:
+		var valor: String = "aperte uma tecla..." if capturando_tecla == acao else OS.get_keycode_string(teclas[acao])
+		itens.append("Tecla " + nomes_teclas[acao] + ": " + valor)
+	itens.append("Voltar")
+	for i in itens.size():
+		desenhar_botao_menu(itens[i], rect_ajuste_item(i, tela), i == ajustes_i)
+	desenhar_texto("Esquerda e direita ajustam o volume", Vector2(tela.x / 2.0, tela.y - 40), 30, Color(1, 1, 1, 0.8), true)
+
+func desenhar_pausa(tela: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.04, 0.03, 0.1, 0.72))
+	desenhar_texto("Pausa", Vector2(tela.x / 2.0, tela.y * 0.34), 72, Color(1, 0.9, 0.6), true)
+	var itens := ["Continuar", "Salvar", "Controles", "Ajustes", "Salvar e sair"]
+	for i in itens.size():
+		desenhar_botao_menu(itens[i], rect_menu_item(i, tela), i == pausa_i)
+
+func desenhar_final(tela: Vector2) -> void:
+	desenhar_fundo_titulo(tela)
+	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.05, 0.04, 0.12, 0.55))
+	desenhar_texto("Fim da Demo", Vector2(tela.x / 2.0, tela.y * 0.3), 96, Color(1, 0.9, 0.6), true)
+	desenhar_texto_quebrado("Lior achou o mapa de Eldan: o próximo santuário dorme sob o lago. A jornada continua...",
+		Rect2(tela.x * 0.2, tela.y * 0.42, tela.x * 0.6, 130), 40, Color(1, 0.96, 0.86))
+	var min_total := int(tempo_jogo) / 60
+	var seg := int(tempo_jogo) % 60
+	desenhar_texto("Tempo de jogo: " + str(min_total) + " min " + str(seg) + " s", Vector2(tela.x / 2.0, tela.y * 0.62), 44, Color.WHITE, true)
+	desenhar_texto("Moedas: " + str(moedas) + "   Gemas: " + str(gemas), Vector2(tela.x / 2.0, tela.y * 0.62 + 64), 38, Color(1, 0.9, 0.65), true)
+	desenhar_texto("FSV Studio  •  Um jogo de Fabrício", Vector2(tela.x / 2.0, tela.y * 0.8), 36, Color(1, 1, 1, 0.9), true)
+	desenhar_texto("Toque ou Enter para voltar ao menu", Vector2(tela.x / 2.0, tela.y - 52), 30, Color(1, 1, 1, 0.75), true)
+
+func para_tela(p: Vector2, tela: Vector2) -> Vector2:
+	var tremor := Vector2.ZERO
+	if tremer_t > 0.0:
+		tremor = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * tremer_t * 22.0
+	return p - camera + tela / 2.0 + tremor
+
+func desenhar_mundo(tela: Vector2) -> void:
+	var w := float(area_dados.get("w", 44)) * T
+	var h := float(area_dados.get("h", 30)) * T
+	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.1, 0.12, 0.2) if plano_cinzas else Color(0.16, 0.3, 0.16))
+	desenhar_chao(tela, w, h)
+	# lista ordenada por y (base)
+	var fila: Array = []
+	for o in objetos:
+		if mundo_ok(o.mundo):
+			fila.append({"y": o.pos.y, "tipo": "obj", "d": o})
+	for b in baus:
+		fila.append({"y": b.pos.y, "tipo": "bau", "d": b})
+	for p in portas:
+		fila.append({"y": p.pos.y, "tipo": "porta", "d": p})
+	for b in blocos:
+		if mundo_ok(b.mundo):
+			fila.append({"y": b.pos.y + 30, "tipo": "bloco", "d": b})
+	for n in npcs:
+		fila.append({"y": n.pos.y, "tipo": "npc", "d": n})
+	for a in animais:
+		fila.append({"y": a.pos.y, "tipo": "animal", "d": a})
+	for e in inimigos:
+		fila.append({"y": e.pos.y, "tipo": "inimigo", "d": e})
+	for c in coletaveis:
+		fila.append({"y": c.pos.y, "tipo": "coletavel", "d": c})
+	if chefe_ativo:
+		fila.append({"y": chefe.pos.y, "tipo": "chefe", "d": chefe})
+	fila.append({"y": pos.y, "tipo": "jogador", "d": {}})
+	fila.sort_custom(func(a, b): return a.y < b.y)
+	for item in fila:
+		match item.tipo:
+			"obj":
+				var o = item.d
+				var base := para_tela(o.pos, tela)
+				if base.x > -420 and base.x < tela.x + 420 and base.y > -420 and base.y < tela.y + 200:
+					if o.coll.size.x > 0:
+						sombra(base, o.coll.size.x * 0.9)
+					desenhar_sprite("res://assets/" + o.tex, base, o.h, tint_mundo())
+			"bau":
+				var b = item.d
+				var base := para_tela(b.pos, tela)
+				sombra(base, 96)
+				var textura: String = b.tex
+				if b.aberto:
+					textura = "itens/bau-madeira-abrindo.png" if b.anim < 1.0 else "itens/bau-madeira-aberto-tesouro.png"
+					if b.anim >= 1.0 and "real" in b.tex:
+						textura = "itens/bau-real-aberto-tesouro.png"
+				desenhar_sprite("res://assets/" + textura, base, 96, tint_mundo())
+				if b.aberto and b.anim < 1.0:
+					draw_circle(base + Vector2(0, -90), 30.0 * b.anim + 10.0, Color(1, 0.9, 0.5, 0.35))
+			"porta":
+				var p = item.d
+				if not p.aberta:
+					var base := para_tela(p.pos + Vector2(0, 44), tela)
+					var textura := "cenario/porta-chefe.png" if p.tipo == "chefe" else "cenario/porta-trancada.png"
+					desenhar_sprite("res://assets/" + textura, base, 150, tint_mundo())
+			"bloco":
+				var b = item.d
+				var base := para_tela(b.pos + Vector2(0, 32), tela)
+				sombra(base, 74)
+				desenhar_sprite("res://assets/cenario/bloco-" + b.tipo + ".png", base, 78, tint_mundo())
+			"npc": desenhar_npc(item.d, tela)
+			"animal": desenhar_animal(item.d, tela)
+			"inimigo": desenhar_inimigo(item.d, tela)
+			"coletavel":
+				var c = item.d
+				var base := para_tela(c.pos, tela) + Vector2(0, -14 + sin(tempo * 6.0 + c.pos.x) * 5.0)
+				var textura: String = {"moeda": "itens/moeda-ouro.png", "gema": "itens/gema-verde.png", "coracao": "itens/coracao.png"}[c.tipo]
+				desenhar_sprite("res://assets/" + textura, base, 44)
+			"chefe": desenhar_chefe(tela)
+			"jogador": desenhar_jogador(tela)
+	# projeteis e particulas por cima
+	for p in projeteis:
+		var pp := para_tela(p.pos, tela)
+		if p.tipo == "flecha":
+			draw_set_transform(pp, p.vel.angle(), Vector2.ONE)
+			draw_texture_rect(tex("res://assets/itens/flecha.png"), Rect2(-34, -9, 68, 18), false)
+			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		elif p.tipo == "pedra":
+			desenhar_sprite("res://assets/itens/pedra-projetil.png", pp + Vector2(0, 22), 46)
+		else:
+			draw_circle(pp, 15, Color(0.8, 0.6, 1.0, 0.85))
+			draw_circle(pp, 8, Color(1, 0.95, 1, 0.95))
+	for p in particulas:
+		var pp := para_tela(p.pos, tela)
+		draw_circle(pp, p.tam, Color(p.cor, 1.0 - p.t / p.vida))
+	if plano_cinzas:
+		draw_rect(Rect2(Vector2.ZERO, tela), Color(0.32, 0.26, 0.5, 0.16))
+		# nevoa
+		for i in 7:
+			var fx := fmod(tempo * 26.0 + i * 340.0, tela.x + 500.0) - 250.0
+			var fy := tela.y * (0.16 + 0.12 * i)
+			draw_circle(Vector2(fx, fy), 170, Color(0.75, 0.72, 0.9, 0.07))
+	else:
+		# polen na luz
+		for i in 22:
+			var px := fmod(i * 197.0 + tempo * 14.0, tela.x)
+			var py := fmod(i * 131.0 + sin(tempo + i) * 24.0, tela.y)
+			draw_circle(Vector2(px, py), 3, Color(1, 0.95, 0.7, 0.5))
+
+func desenhar_chao(tela: Vector2, w: float, h: float) -> void:
+	var origem := para_tela(Vector2.ZERO, tela)
+	var chao: String = area_dados.get("chao", "grama")
+	if chao in ["grama", "floresta"]:
+		var grama := tex("res://assets/cenario/grama.png")
+		var flores := tex("res://assets/cenario/grama-flores.png")
+		var passo := 256.0
+		var x0 := int(floor(-origem.x / passo)) - 1
+		var y0 := int(floor(-origem.y / passo)) - 1
+		for ix in range(x0, x0 + int(tela.x / passo) + 3):
+			for iy in range(y0, y0 + int(tela.y / passo) + 3):
+				var rect := Rect2(origem + Vector2(ix, iy) * passo, Vector2(passo, passo))
+				if rect.position.x + passo < origem.x or rect.position.y + passo < origem.y:
+					continue
+				if rect.position.x > origem.x + w or rect.position.y > origem.y + h:
+					continue
+				var t := flores if (ix * 7 + iy * 13) % 5 == 0 else grama
+				draw_texture_rect(t, rect, false, tint_mundo())
+		# caminhos de terra
+		var terra := tex("res://assets/cenario/terra.png")
+		var caminhos: Array = []
+		if area == "vila":
+			caminhos = [Rect2(20 * T, 10 * T, 4 * T, 20 * T), Rect2(6 * T, 15 * T, 32 * T, 3 * T),
+				Rect2(18 * T, 12 * T, 8 * T, 7 * T)]
+		else:
+			caminhos = [Rect2(20 * T, 2 * T, 4 * T, 30 * T)]
+		for c in caminhos:
+			var r := Rect2(para_tela(c.position, tela), c.size)
+			draw_texture_rect(terra, r, true, Color(tint_mundo(), 0.88))
+		# rio da floresta
+		if area == "floresta":
+			for a in aguas:
+				var r := Rect2(para_tela(a.position, tela), a.size)
+				var quadro := 1 + int(tempo * 3.0) % 3
+				if plano_cinzas:
+					draw_texture_rect(tex("res://assets/cenario/terra.png"), r, true, Color(0.55, 0.5, 0.62))
+				else:
+					draw_texture_rect(tex("res://assets/cenario/agua-%d.png" % quadro), r, true)
+				# ponte
+				var ponte := Rect2(para_tela(Vector2(20 * T, 15.7 * T), tela), Vector2(4 * T, 2.6 * T))
+				draw_texture_rect(tex("res://assets/cenario/terra.png"), ponte, true, Color(0.85, 0.7, 0.5))
+				for i in 6:
+					var y := ponte.position.y + i * ponte.size.y / 6.0
+					draw_line(Vector2(ponte.position.x, y), Vector2(ponte.position.x + ponte.size.x, y), Color(0.4, 0.28, 0.16), 5.0)
+	elif chao == "santuario":
+		draw_texture_rect(tex("res://assets/cenario/parede-santuario.png"), Rect2(Vector2.ZERO, tela), true, Color(0.42, 0.4, 0.55))
+		var piso := tex("res://assets/cenario/piso-santuario.png")
+		var parede := tex("res://assets/cenario/parede-santuario.png")
+		draw_texture_rect(piso, Rect2(origem, Vector2(w, h)), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem, Vector2(w, 2 * T)), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem + Vector2(0, h - T), Vector2(w, T)), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem, Vector2(T, h)), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem + Vector2(w - T, 0), Vector2(T, h)), true, tint_mundo())
+		# vaos das portas
+		for s in saidas:
+			var r := Rect2(para_tela(s.rect.position - Vector2(0, 30), tela), s.rect.size + Vector2(0, 60))
+			draw_texture_rect(piso, r, true, Color(0.5, 0.45, 0.6) if plano_cinzas else Color(0.92, 0.88, 0.8))
+		# divisoria s5
+		if area == "s5":
+			var div := Rect2(para_tela(Vector2(14 * T, (5 if not plano_cinzas else 2) * T), tela), Vector2(T, 11 * T))
+			draw_texture_rect(parede, div, true, tint_mundo())
+		# canal s3
+		if area == "s3":
+			var canal := Rect2(para_tela(Vector2(T, 8 * T), tela), Vector2(28 * T, 2 * T))
+			if flags.get("drenado", false):
+				draw_texture_rect(tex("res://assets/cenario/terra.png"), canal, true, Color(0.6, 0.55, 0.5))
+			elif plano_cinzas:
+				draw_texture_rect(tex("res://assets/cenario/terra.png"), canal, true, Color(0.5, 0.46, 0.58))
+			else:
+				var quadro := 1 + int(tempo * 3.0) % 3
+				draw_texture_rect(tex("res://assets/cenario/agua-%d.png" % quadro), canal, true)
+	else: # interior
+		draw_texture_rect(tex("res://assets/interiores/parede.png"), Rect2(Vector2.ZERO, tela), true, Color(0.5, 0.46, 0.55))
+		var piso := tex("res://assets/interiores/piso-madeira.png")
+		var parede := tex("res://assets/interiores/parede.png")
+		draw_texture_rect(piso, Rect2(origem, Vector2(w, h)), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem, Vector2(w, 2.4 * T)), true, tint_mundo())
+	# espinhos e interruptores
+	for e in espinhos:
+		if mundo_ok(e.mundo):
+			var r := Rect2(para_tela(e.rect.position, tela), e.rect.size)
+			draw_texture_rect(tex("res://assets/cenario/espinhos.png"), r, true, tint_mundo())
+	for sw in interruptores:
+		var base := para_tela(sw.pos + Vector2(0, 26), tela)
+		desenhar_sprite("res://assets/cenario/interruptor-ativo.png" if sw.pressionado else "res://assets/cenario/interruptor.png", base, 64)
+
+func desenhar_jogador(tela: Vector2) -> void:
+	var base := para_tela(pos, tela)
+	sombra(base, 62)
+	var cor := Color.WHITE
+	if invencivel > 0.0 and rolando_t < 0.0 and int(tempo * 14.0) % 2 == 0:
+		cor = Color(1, 1, 1, 0.45)
+	if rolando_t >= 0.0:
+		var quadro := 1 + int(rolando_t / 0.38 * 4.0) % 4
+		desenhar_sprite("res://assets/personagens/heroi-rolar-%d.png" % quadro, base + Vector2(0, 6), 104, cor, rolar_dir.x < 0)
+		return
+	if ataque_t >= 0.0:
+		var p := ataque_t / 0.34
+		var quadro := clampi(1 + int(p * 8.0), 1, 8)
+		var espelhar := ataque_dir.x < 0
+		if ataque_dir.y < 0:
+			desenhar_sprite("res://assets/personagens/heroi-andar-costas-2.png", base, 118, cor)
+		else:
+			desenhar_sprite("res://assets/personagens/heroi-ataque-lamina-%d.png" % quadro, base, 126, cor, espelhar)
+		# arco de corte acompanhando a lamina
+		var corte := clampi(1 + int(p * 3.0), 1, 3)
+		var centro := base + ataque_dir * 74.0 + Vector2(0, -58)
+		draw_set_transform(centro, ataque_dir.angle() + PI / 2.0, Vector2.ONE)
+		draw_texture_rect(tex("res://assets/personagens/corte-%d.png" % corte), Rect2(-95, -95, 190, 190), false, Color(1, 1, 1, 0.9))
+		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		return
+	if andando:
+		var quadro := 1 + int(anim_t) % 4
+		var nome_dir: String = {"frente": "frente", "costas": "costas", "direita": "lateral-direita", "esquerda": "lateral-esquerda"}[dir_nome]
+		var pulo := absf(sin(anim_t * PI)) * 3.0
+		desenhar_sprite("res://assets/personagens/heroi-andar-%s-%d.png" % [nome_dir, quadro], base - Vector2(0, pulo), 118, cor)
+	else:
+		var respiro := sin(tempo * 2.4) * 2.0
+		desenhar_sprite("res://assets/personagens/heroi-parado-%s.png" % dir_nome, base - Vector2(0, respiro), 118, cor)
+
+func desenhar_npc(n: Dictionary, tela: Vector2) -> void:
+	var base := para_tela(n.pos, tela)
+	sombra(base, 58)
+	var respiro := sin(n.t * 2.2) * 2.0
+	if n.prefixo == "guarda":
+		var d := "frente"
+		if absf(n.dir.x) > absf(n.dir.y):
+			d = "direita" if n.dir.x > 0 else "esquerda"
+		elif n.dir.y < 0:
+			d = "costas"
+		var quadro := 1 + int(n.t * 7.0) % 4 if n.andando else 1
+		desenhar_sprite("res://assets/personagens/guarda-%s-%d.png" % [d, quadro], base - Vector2(0, respiro), 124, tint_mundo())
+	else:
+		var total: int = {"npc-dono-loja-geral": 7, "npc-taverneiro": 7, "npc-ferreiro": 8, "npc-alquimista": 6}.get(n.prefixo, 4)
+		var quadro := 1 + int(n.t * 6.0) % total if n.andando else 1
+		desenhar_sprite("res://assets/npcs/%s-%d.png" % [n.prefixo, quadro], base - Vector2(0, respiro), 118, tint_mundo(), n.dir.x < -0.3)
+	# balao de conversa
+	if pos.distance_to(n.pos) < 150.0 and estado == "jogo":
+		var bp := base + Vector2(0, -148 + sin(tempo * 4.0) * 4.0)
+		draw_circle(bp, 21, Color(1, 0.97, 0.88, 0.95))
+		draw_circle(bp, 21, Color(0.6, 0.45, 0.2), false, 3.0)
+		desenhar_texto("...", bp + Vector2(0, 8), 30, Color(0.35, 0.25, 0.12), true, false)
+
+func desenhar_animal(a: Dictionary, tela: Vector2) -> void:
+	var base := para_tela(a.pos, tela)
+	sombra(base, 46)
+	var d := "frente"
+	if absf(a.dir.x) > absf(a.dir.y):
+		d = "direita" if a.dir.x > 0 else "esquerda"
+	elif a.dir.y < 0:
+		d = "costas"
+	if a.tipo == "gato":
+		var quadro := 1 + int(a.t * 9.0) % 4 if a.andando else 1
+		desenhar_sprite("res://assets/animais/gato-%s-%d.png" % [d, quadro], base, 62, tint_mundo())
+	else:
+		var prefixo := "cao" if a.tipo == "cao" else "galinha"
+		var pulo := absf(sin(a.t * 11.0)) * 7.0 if a.andando else sin(a.t * 3.0) * 1.5
+		desenhar_sprite("res://assets/animais/%s-%s.png" % [prefixo, d], base - Vector2(0, pulo), 64 if a.tipo == "cao" else 52, tint_mundo())
+
+func desenhar_inimigo(e: Dictionary, tela: Vector2) -> void:
+	var base := para_tela(e.pos, tela)
+	sombra(base, 66)
+	var cor := Color(2, 2, 2) if e.flash > 0 else tint_mundo()
+	var quadros := {"saqueador": 4, "geleia": 4, "arqueiro": 3, "escaravelho": 4, "lobo": 3,
+		"aparicao": 4, "fogo": 4, "tanque": 3, "gargula": 4}
+	var prefixos := {"tanque": "pedra"}
+	var prefixo: String = prefixos.get(e.tipo, e.tipo)
+	var quadro := 1 + int(e.t * 7.0) % int(quadros.get(e.tipo, 3))
+	var altura := 118.0
+	if e.tipo == "tanque": altura = 150.0
+	if e.tipo in ["geleia", "escaravelho"]: altura = 86.0
+	if e.tipo == "fogo": altura = 96.0
+	var flutua := sin(e.t * 4.0) * 8.0 if e.tipo in ["fogo", "aparicao", "gargula"] else 0.0
+	desenhar_sprite("res://assets/inimigos/%s-%d.png" % [prefixo, quadro], base - Vector2(0, flutua), altura, cor, e.dir.x < -0.2)
+	if e.tipo == "tanque":
+		desenhar_barra(base + Vector2(-46, -168), 92, float(e.hp) / 18.0, Color(1, 0.45, 0.4))
+
+func desenhar_chefe(tela: Vector2) -> void:
+	var base := para_tela(chefe.pos, tela)
+	sombra(base, 150)
+	var cor := Color(2, 2, 2) if chefe.flash > 0 else (Color(0.8, 0.72, 1.05) if chefe.fase == 2 else Color.WHITE)
+	var quadro := 3 if chefe.estado == "golpe" else 1 + int(chefe.t * 5.0) % 2
+	desenhar_sprite("res://assets/inimigos/pedra-%d.png" % quadro, base, 250, cor, chefe.dir.x < -0.2)
+	if chefe.estado == "golpe":
+		draw_arc(base, 150, 0, TAU, 48, Color(1, 0.5, 0.4, 0.7), 6.0)
+
+func desenhar_barra(p: Vector2, largura: float, fracao: float, cor: Color) -> void:
+	draw_rect(Rect2(p, Vector2(largura, 13)), Color(0, 0, 0, 0.65))
+	draw_rect(Rect2(p + Vector2(2, 2), Vector2((largura - 4) * clampf(fracao, 0, 1), 9)), cor)
+	draw_rect(Rect2(p, Vector2(largura, 13)), Color(1, 0.85, 0.5), false, 2.0)
+
+func desenhar_hud(tela: Vector2) -> void:
+	# coracoes
+	for i in vida_max / 2:
+		var cheio := vida - i * 2
+		var textura := "itens/coracao.png" if cheio >= 2 else ("itens/coracao-metade.png" if cheio == 1 else "itens/coracao-vazio.png")
+		desenhar_sprite("res://assets/" + textura, Vector2(52 + i * 56, 66), 48)
+	# moedas, gemas, chaves
+	desenhar_sprite("res://assets/itens/moeda-ouro.png", Vector2(46, 118), 40)
+	desenhar_texto(str(moedas), Vector2(74, 116), 36)
+	desenhar_sprite("res://assets/itens/gema-verde.png", Vector2(150, 118), 40)
+	desenhar_texto(str(gemas), Vector2(178, 116), 36)
+	if chaves > 0:
+		desenhar_sprite("res://assets/itens/chave.png", Vector2(248, 118), 42)
+		desenhar_texto(str(chaves), Vector2(278, 116), 36)
+	if chave_chefe:
+		desenhar_sprite("res://assets/itens/chave-chefe-1.png", Vector2(340, 118), 46)
+	# item equipado + bussola (troca liberada ou negada)
+	var caixa := Rect2(tela.x - 240, 24, 96, 96)
+	draw_rect(caixa, Color(0.08, 0.06, 0.16, 0.78))
+	draw_rect(caixa, Color(1, 0.8, 0.4), false, 3.0)
+	if tem_luvas:
+		desenhar_sprite("res://assets/itens/luvas-pedra.png", caixa.get_center() + Vector2(0, 38), 78)
+	elif tem_bussola:
+		desenhar_sprite("res://assets/itens/bussola-rachada.png", caixa.get_center() + Vector2(0, 40), 82)
+	else:
+		desenhar_sprite("res://assets/itens/mapa.png", caixa.get_center() + Vector2(0, 38), 72)
+	if tem_bussola:
+		var caixa2 := Rect2(tela.x - 128, 24, 96, 96)
+		var liberada := posicao_livre_no_outro_mundo(pos)
+		draw_rect(caixa2, Color(0.2, 0.35, 0.2, 0.85) if liberada else Color(0.45, 0.16, 0.16, 0.85))
+		draw_rect(caixa2, Color(0.6, 1, 0.6) if liberada else Color(1, 0.45, 0.4), false, 3.0)
+		desenhar_sprite("res://assets/itens/bussola-rachada.png", caixa2.get_center() + Vector2(0, 38), 76,
+			Color.WHITE if liberada else Color(0.6, 0.55, 0.55))
+		desenhar_texto("CINZAS" if plano_cinzas else "LUZ", caixa2.get_center() + Vector2(0, 62), 26,
+			Color(0.85, 0.8, 1) if plano_cinzas else Color(1, 0.9, 0.6), true)
+	# objetivo
+	if objetivo != "":
+		var larg := fonte.get_string_size(objetivo, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 44
+		var rect := Rect2(tela.x / 2.0 - larg / 2.0, 22, larg, 52)
+		draw_rect(rect, Color(0.06, 0.05, 0.13, 0.72))
+		draw_rect(rect, Color(1, 0.8, 0.4, 0.8), false, 2.0)
+		desenhar_texto(objetivo, Vector2(tela.x / 2.0, 58), 32, Color(1, 0.94, 0.78), true)
+	# nome do lugar
+	if lugar_t > 0.0:
+		var a := clampf(lugar_t, 0.0, 1.0)
+		desenhar_texto(lugar_nome, Vector2(tela.x / 2.0, 150), 54, Color(1, 0.92, 0.68, a), true)
+	if aviso_t > 0.0:
+		var a := clampf(aviso_t, 0.0, 1.0)
+		desenhar_texto(aviso, Vector2(tela.x / 2.0, tela.y - 150), 40, Color(1, 0.95, 0.8, a), true)
+	# minimapa do santuario
+	if area.begins_with("s") and area.length() == 2:
+		desenhar_minimapa(tela)
+	# barra do chefe
+	if chefe_ativo:
+		desenhar_texto(chefe.nome, Vector2(tela.x / 2.0, tela.y - 96), 38, Color(1, 0.85, 0.75), true)
+		desenhar_barra(Vector2(tela.x / 2.0 - 360, tela.y - 78), 720, float(chefe.hp) / float(chefe.hp_max), Color(0.9, 0.3, 0.35))
+	# item obtido
+	if item_t >= 0.0 and not item_obtido.is_empty():
+		var centro := tela / 2.0 + Vector2(0, -60)
+		var rect := Rect2(centro.x - 380, centro.y - 170, 760, 340)
+		draw_rect(rect, Color(0.07, 0.05, 0.15, 0.94))
+		draw_rect(rect, Color(1, 0.8, 0.4), false, 4.0)
+		var pulo := absf(sin(item_t * 5.0)) * 10.0
+		desenhar_sprite("res://assets/" + item_obtido.tex, centro + Vector2(0, -6 - pulo), 150)
+		desenhar_texto(item_obtido.titulo, centro + Vector2(0, 66), 48, Color(1, 0.9, 0.6), true)
+		desenhar_texto_quebrado(item_obtido.texto, Rect2(rect.position.x + 50, centro.y + 84, 660, 90), 33, Color(1, 0.96, 0.86))
+	if usar_touch and estado == "jogo":
+		desenhar_touch(tela)
+
+func desenhar_minimapa(tela: Vector2) -> void:
+	var origem := Vector2(36, tela.y - 250)
+	var salas := {"s1": Vector2(1, 2), "s2": Vector2(1, 1), "s3": Vector2(1, 0), "s4": Vector2(2, 0),
+		"s5": Vector2(2, 1), "s6": Vector2(2, 2), "s7": Vector2(3, 2)}
+	draw_rect(Rect2(origem - Vector2(12, 34), Vector2(4 * 52 + 24, 3 * 52 + 48)), Color(0.06, 0.05, 0.13, 0.72))
+	desenhar_texto("Santuário", origem + Vector2(86, -8), 28, Color(1, 0.9, 0.65), true)
+	for sala in salas:
+		var p: Vector2 = origem + salas[sala] * 52.0
+		var atual: bool = sala == area
+		draw_rect(Rect2(p, Vector2(46, 46)), Color(1, 0.8, 0.4, 0.95) if atual else Color(0.35, 0.32, 0.5, 0.9))
+		draw_rect(Rect2(p, Vector2(46, 46)), Color(1, 0.9, 0.6), false, 2.0)
+		if sala == "s7":
+			desenhar_texto("X", p + Vector2(23, 34), 32, Color(1, 0.4, 0.4), true, false)
+
+func desenhar_dialogo(tela: Vector2) -> void:
+	var rect := Rect2(tela.x * 0.12, tela.y - 300, tela.x * 0.76, 240)
+	draw_rect(rect, Color(0.07, 0.05, 0.15, 0.96))
+	draw_rect(rect, Color(1, 0.8, 0.4), false, 4.0)
+	draw_rect(Rect2(rect.position + Vector2(14, 14), rect.size - Vector2(28, 28)), Color(0.75, 0.6, 0.35, 0.7), false, 2.0)
+	desenhar_texto(dialogo_nome, rect.position + Vector2(44, 66), 44, Color(1, 0.88, 0.58))
+	if dialogo_i < dialogo_falas.size():
+		desenhar_texto_quebrado(dialogo_falas[dialogo_i], Rect2(rect.position.x + 44, rect.position.y + 92, rect.size.x - 88, 110), 38, Color(1, 0.97, 0.9))
+	desenhar_texto("▼", rect.position + Vector2(rect.size.x - 60, rect.size.y - 30 + sin(tempo * 5.0) * 4.0), 34, Color(1, 0.85, 0.5), true)
+
+func desenhar_touch(tela: Vector2) -> void:
+	botoes_touch.clear()
+	# joystick dourado a esquerda
+	var base_joy := joy_base if joy_ativo else Vector2(190, tela.y - 200)
+	draw_circle(base_joy, 108, Color(0.1, 0.08, 0.2, 0.45))
+	draw_arc(base_joy, 108, 0, TAU, 48, Color(1, 0.8, 0.4, 0.85), 5.0)
+	draw_arc(base_joy, 78, 0, TAU, 48, Color(1, 0.8, 0.4, 0.35), 3.0)
+	var knob := base_joy + joy_vec * 62.0
+	draw_circle(knob, 52, Color(0.45, 0.32, 0.14, 0.9))
+	draw_arc(knob, 52, 0, TAU, 40, Color(1, 0.85, 0.5), 5.0)
+	desenhar_sprite("res://assets/itens/gema-verde.png", knob + Vector2(0, 26), 52)
+	# botoes dourados dele a direita
+	var botoes := [
+		["atacar", "ui/btn-b-atacar.png", Vector2(tela.x - 150, tela.y - 190), 150],
+		["bussola", "ui/btn-a-bussola.png", Vector2(tela.x - 320, tela.y - 150), 140],
+		["rolar", "ui/btn-y-item.png", Vector2(tela.x - 170, tela.y - 370), 124],
+		["falar", "ui/btn-x-falar.png", Vector2(tela.x - 350, tela.y - 320), 124],
+		["pausa", "ui/btn-engrenagem.png", Vector2(tela.x - 84, 190), 104],
+	]
+	for b in botoes:
+		var centro: Vector2 = b[2]
+		var tam: float = b[3]
+		botoes_touch[b[0]] = Rect2(centro - Vector2(tam, tam) / 2.0, Vector2(tam, tam))
+		var apertado := false
+		for id in toques:
+			if botoes_touch[b[0]].has_point(toques[id]):
+				apertado = true
+		desenhar_sprite("res://assets/" + b[1], centro + Vector2(0, tam / 2.0), tam,
+			Color(1.25, 1.25, 1.25) if apertado else Color.WHITE)
+
+# ---------------------------------------------------------------- testes
+func afirmar(condicao: bool, nome: String) -> void:
+	teste_total += 1
+	if condicao:
+		teste_ok += 1
+		print("  OK  ", nome)
+	else:
+		print("  FALHOU  ", nome)
+
+func esperar(segundos: float) -> void:
+	await get_tree().create_timer(segundos).timeout
+
+func rodar_teste() -> void:
+	print("=== TESTE ", teste_modo, " ===")
+	if teste_modo == "jogo":
+		await teste_playthrough()
+	elif teste_modo == "touch":
+		await teste_touch()
+	elif teste_modo == "save":
+		await teste_save()
+	print("=== RESULTADO: ", teste_ok, "/", teste_total, " ===")
+	get_tree().quit(0 if teste_ok == teste_total else 1)
+
+func teste_playthrough() -> void:
+	novo_jogo()
+	estado = "intro"
+	intro_i = 0
+	for i in 4:
+		avancar_intro()
+	afirmar(estado == "jogo" and area == "vila", "menu/intro ate a vila")
+	# falar com Bram
+	pos = Vector2(27.4 * T, 12.6 * T)
+	interagir()
+	afirmar(estado == "dialogo", "dialogo com NPC")
+	while estado == "dialogo":
+		avancar_dialogo()
+	# floresta e bau da bussola
+	entrar_area("floresta", Vector2(22 * T, 3.4 * T))
+	afirmar(inimigos.size() >= 3, "inimigos na floresta Luz")
+	pos = Vector2(35 * T, 6.8 * T)
+	interagir()
+	afirmar(tem_bussola, "pegou a Bussola de Vidro")
+	item_t = 3.0
+	await esperar(0.1)
+	# troca livre e troca negada
+	pos = Vector2(22 * T, 10 * T)
+	trocar_mundo()
+	await esperar(0.8)
+	afirmar(plano_cinzas, "trocou para as Cinzas")
+	afirmar(inimigos.size() >= 3 and inimigos[0].tipo in ["lobo", "aparicao", "fogo"], "inimigos diferentes nas Cinzas")
+	entrar_area("vila", Vector2(16 * T, 7.4 * T)) # dentro de casa (solido)
+	trocar_mundo()
+	await esperar(0.8)
+	afirmar(plano_cinzas, "troca negada em posicao bloqueada")
+	pos = Vector2(20 * T, 18 * T)
+	trocar_mundo()
+	await esperar(0.8)
+	afirmar(not plano_cinzas, "voltou para a Luz")
+	# santuario s1: chave e porta
+	entrar_area("s1", Vector2(15 * T, 14.6 * T))
+	pos = Vector2(25 * T, 5.4 * T)
+	interagir()
+	afirmar(chaves == 1, "chave pequena s1")
+	item_t = 3.0
+	pos = Vector2(15 * T, 3.4 * T)
+	interagir()
+	afirmar(flags.get("porta_s1", false) and chaves == 0, "porta trancada aberta com chave")
+	# s2 puzzle 1
+	entrar_area("s2", Vector2(15 * T, 14.8 * T))
+	trocar_mundo()
+	await esperar(0.8)
+	afirmar(plano_cinzas, "s2 nas Cinzas para ver o bloco")
+	for tentativa in 40:
+		if flags.get("grade_s2", false):
+			break
+		var b = blocos[0]
+		# posiciona a esquerda do bloco e empurra para a direita ate alinhar; depois de baixo para cima/baixo
+		if absf(b.pos.y - 8.5 * T) > 10.0:
+			pos = b.pos + Vector2(0, 62) if b.pos.y < 8.5 * T else b.pos + Vector2(0, -62)
+			empurrar_blocos(Vector2(0, -1) if b.pos.y > 8.5 * T else Vector2(0, 1))
+		else:
+			pos = b.pos + Vector2(-62, 0)
+			empurrar_blocos(Vector2.RIGHT)
+		atualizar_blocos(1.0)
+		atualizar_interruptores()
+	afirmar(flags.get("grade_s2", false), "puzzle 1: bloco das Cinzas no interruptor abre a grade")
+	trocar_mundo()
+	await esperar(0.8)
+	# s3 puzzle 2
+	entrar_area("s3", Vector2(15 * T, 14.8 * T))
+	afirmar(not aguas.is_empty(), "canal de agua na Luz")
+	trocar_mundo()
+	await esperar(0.8)
+	pos = Vector2(15 * T, 4.5 * T)
+	atualizar_interruptores()
+	afirmar(flags.get("drenado", false), "puzzle 2: drenou o canal pelas Cinzas")
+	trocar_mundo()
+	await esperar(0.8)
+	afirmar(not plano_cinzas and aguas.is_empty(), "canal seco na Luz")
+	pos = Vector2(25 * T, 14.8 * T)
+	interagir()
+	afirmar(chaves == 1, "chave pequena s3")
+	item_t = 3.0
+	# s4 luvas e bloco pesado
+	entrar_area("s4", Vector2(15 * T, 14.8 * T))
+	pos = Vector2(14 * T, 4.6 * T)
+	empurrar_blocos(Vector2.UP)
+	afirmar(not blocos[0].movendo, "bloco pesado nao move sem luvas")
+	pos = Vector2(6 * T, 5.8 * T)
+	interagir()
+	afirmar(tem_luvas, "pegou as Luvas de Pedra")
+	item_t = 3.0
+	for tentativa in 6:
+		pos = Vector2(blocos[0].pos.x, blocos[0].pos.y + 62)
+		empurrar_blocos(Vector2.UP)
+		atualizar_blocos(1.0)
+	afirmar(blocos[0].pos.y < 3.5 * T, "bloco pesado empurrado com as luvas")
+	# s5 puzzle 3
+	entrar_area("s5", Vector2(15 * T, 14.8 * T))
+	for tentativa in 10:
+		var b = blocos[0]
+		if b.pos.distance_to(Vector2(6.5 * T, 8.5 * T)) < 46.0:
+			break
+		pos = b.pos + Vector2(62, 0)
+		empurrar_blocos(Vector2.LEFT)
+		atualizar_blocos(1.0)
+	pos = Vector2(22.5 * T, 12.5 * T)
+	atualizar_interruptores()
+	afirmar(flags.get("grade_s5", false), "puzzle 3: dois sinais ao mesmo tempo")
+	pos = Vector2(25 * T, 5.4 * T)
+	interagir()
+	afirmar(chave_chefe, "chave do chefe")
+	item_t = 3.0
+	# s6 porta do chefe
+	entrar_area("s6", Vector2(15 * T, 14.8 * T))
+	pos = Vector2(15 * T, 3.4 * T)
+	interagir()
+	afirmar(flags.get("porta_chefe", false), "porta do chefe aberta")
+	# s7 chefe duas fases
+	entrar_area("s7", Vector2(15 * T, 14.4 * T))
+	afirmar(chefe_ativo and chefe.fase == 1, "chefe fase 1 na Luz")
+	dir = Vector2.UP
+	dir_nome = "costas"
+	for golpe in 40:
+		if not chefe_ativo:
+			break
+		pos = chefe.pos + Vector2(0, 120)
+		ataque_t = -1.0
+		invencivel = 1.0
+		atacar()
+		await esperar(0.05)
+	afirmar(flags.get("chefe_derrotado", false), "chefe derrotado")
+	afirmar(plano_cinzas, "fase 2 aconteceu nas Cinzas")
+	# bau final
+	pos = Vector2(15 * T, 6.4 * T)
+	interagir()
+	afirmar(flags.get("bau_final", false), "bau final com a pista do mestre")
+	item_t = 3.0
+	await esperar(0.2)
+	afirmar(estado == "final", "tela Fim da Demo")
+	# rolar e dano/game over/respawn
+	estado = "jogo"
+	ataque_t = -1.0
+	rolar()
+	afirmar(rolando_t >= 0.0, "rolar funciona")
+	rolando_t = -1.0
+	invencivel = 0.0
+	vida = 1
+	sofrer_dano(2, pos + Vector2(50, 0))
+	afirmar(estado == "gameover", "game over ao zerar coracoes")
+	renascer()
+	afirmar(estado == "jogo" and vida == vida_max, "respawn no checkpoint")
+
+func teste_touch() -> void:
+	novo_jogo()
+	estado = "jogo"
+	usar_touch = true
+	queue_redraw()
+	await esperar(0.2)
+	# joystick: toque a esquerda e arrasto
+	toque_pressionado(Vector2(200, 800), 1)
+	afirmar(joy_ativo, "joystick virtual ativado")
+	var ev := InputEventScreenDrag.new()
+	ev.index = 1
+	ev.position = Vector2(290, 800)
+	_input(ev)
+	afirmar(joy_vec.x > 0.5, "joystick arrastado para a direita")
+	pos = Vector2(22 * T, 20 * T)
+	var antes := pos
+	atualizar_jogo(0.5)
+	afirmar(pos.x > antes.x, "jogador andou com o joystick")
+	# multitoque: botao atacar com joystick segurado
+	tem_bussola = true
+	queue_redraw()
+	await esperar(0.1)
+	var tela := get_viewport_rect().size
+	toque_pressionado(botoes_touch["atacar"].get_center(), 2)
+	afirmar(ataque_t >= 0.0 and joy_ativo, "atacou sem soltar o joystick (multitoque)")
+	ataque_t = -1.0
+	toque_pressionado(botoes_touch["bussola"].get_center(), 3)
+	afirmar(fenda_t >= 0.0, "botao bussola trocou de mundo")
+	await esperar(0.8)
+	toque_pressionado(botoes_touch["pausa"].get_center(), 4)
+	afirmar(estado == "pausa", "botao pausa abriu o menu")
+	toque_pressionado(rect_menu_item(1, tela).get_center(), 5)
+	afirmar(estado == "jogo" and existe_save(), "salvar pelo menu de pausa touch")
+
+func teste_save() -> void:
+	novo_jogo()
+	estado = "jogo"
+	tem_bussola = true
+	tem_luvas = true
+	moedas = 37
+	chaves = 2
+	entrar_area("s4", Vector2(15 * T, 10 * T))
+	salvar_jogo()
+	moedas = 0
+	tem_luvas = false
+	area = "vila"
+	afirmar(carregar_jogo(), "save carregado")
+	afirmar(area == "s4" and moedas == 37 and tem_luvas and chaves == 2, "save restaurou area, itens e moedas")
+	entrar_area(area, pos)
+	afirmar(area == "s4", "continuar na sala salva")
+
+func preparar_shot() -> void:
+	usar_touch = "touch" in shot_nome
+	estado = "jogo"
+	tem_bussola = true
+	tem_luvas = true
+	match shot_nome:
+		"titulo": estado = "titulo"
+		"menu": estado = "menu"
+		"intro": estado = "intro"; intro_i = 2
+		"vila", "vila-touch":
+			entrar_area("vila", Vector2(22 * T, 17 * T))
+		"vila-cinzas":
+			plano_cinzas = true
+			entrar_area("vila", Vector2(22 * T, 17 * T))
+		"floresta":
+			entrar_area("floresta", Vector2(22 * T, 12 * T))
+		"s2":
+			plano_cinzas = true
+			entrar_area("s2", Vector2(12 * T, 11 * T))
+		"s3":
+			entrar_area("s3", Vector2(15 * T, 12 * T))
+		"s5":
+			entrar_area("s5", Vector2(10 * T, 11 * T))
+		"chefe":
+			entrar_area("s7", Vector2(15 * T, 12 * T))
+		"chefe2":
+			plano_cinzas = true
+			entrar_area("s7", Vector2(15 * T, 12 * T))
+			if chefe_ativo:
+				chefe.fase = 2
+				chefe.hp = 24
+		"ataque":
+			entrar_area("vila", Vector2(22 * T, 17 * T))
+			dir = Vector2.RIGHT
+			atacar()
+			ataque_t = 0.16
+		"dialogo":
+			entrar_area("vila", Vector2(26 * T, 12.4 * T))
+			iniciar_dialogo("Bram", falas("bram"))
+		"final":
+			estado = "final"
+			tempo_jogo = 1830
+			moedas = 84
+			gemas = 9
+	camera = pos
+	queue_redraw()
