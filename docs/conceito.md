@@ -1,6 +1,11 @@
 # Echoes of Aethel: O Véu Partido
 
-RPG de ação pixel art estilo Zelda de SNES (ALttP). **Câmera vista de cima, igual a The Legend of Zelda: A Link to the Past** (reforçado por Fabrício em 2026-12-23): mapa visto de cima, personagem anda nas 4/8 direções, casas e árvores no ângulo do ALttP. História e personagens novos, do zero.
+> **Nota (0.8.3-beta):** o jogo nasceu visto de cima, mas em 2026-12-23 Fabrício
+> decidiu transformá-lo em **action RPG lateral** — formato atual, com vila-menu,
+> 4 atos/12 fases, elenco toon e a bússola trocando a fase entre Luz e Cinzas.
+> A história e os personagens abaixo continuam valendo; as descrições de câmera
+> vista de cima são o registro do conceito original.
+
 Material visual recebido de Fabrício em 2026-12-23 — ver `INVENTARIO.md`.
 
 ## História (de Fabrício, 2026-12-23)
