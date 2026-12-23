@@ -2,7 +2,7 @@ extends Node2D
 # Echoes of Aethel: O Véu Partido — 0.4.0-beta
 # Aventura top-down: vila, floresta, Santuário da Terra, dois mundos.
 const T := 64.0
-const VERSAO := "0.4.0-beta"
+const VERSAO := "0.5.0-beta"
 var fonte: Font
 var tex_cache := {}
 var estado := "titulo" # titulo menu intro comojogar jogo dialogo pausa ajustes teclas gameover final
@@ -61,6 +61,12 @@ var transicao_t := -1.0
 var transicao_para := ""
 var transicao_pos := Vector2.ZERO
 var camera := Vector2.ZERO
+var escala_mundo := 1.0
+
+func zoom_atual() -> float:
+	if area.begins_with("int-"): return 1.38
+	if area.length() == 2 and area.begins_with("s"): return 1.32
+	return 1.42
 var checkpoint := {"area": "vila", "pos": Vector2(1408, 1088), "cinzas": false}
 var chefe := {}
 var chefe_ativo := false
@@ -280,11 +286,12 @@ func novo_jogo() -> void:
 	salvar_jogo()
 
 # ---------------------------------------------------------------- areas
-func obj(textura: String, x: float, y: float, altura: float, col_largura := 0.0, mundo := "ambos") -> void:
+func obj(textura: String, x: float, y: float, altura: float, col_largura := 0.0, mundo := "ambos", cor := Color.WHITE) -> void:
 	var coll := Rect2()
 	if col_largura > 0.0:
-		coll = Rect2(x - col_largura / 2.0, y - 34.0, col_largura, 40.0)
-	objetos.append({"tex": textura, "pos": Vector2(x, y), "h": altura, "coll": coll, "mundo": mundo})
+		var topo := altura * 0.72 if altura >= 140.0 else 34.0
+		coll = Rect2(x - col_largura / 2.0, y - topo, col_largura, topo + 8.0)
+	objetos.append({"tex": textura, "pos": Vector2(x, y), "h": altura, "coll": coll, "mundo": mundo, "cor": cor})
 
 func solido_tiles(x: float, y: float, w: float, h: float, mundo := "ambos") -> void:
 	solidos.append({"rect": Rect2(x * T, y * T, w * T, h * T), "mundo": mundo})
@@ -302,10 +309,11 @@ func arvores_borda(w: int, h: int, aberturas: Array, seca := false) -> void:
 				continue
 			var t := "cenario/arvore-seca.png" if seca else ("cenario/pinheiro.png" if (x + y) % 3 == 1 else "cenario/arvore-redonda.png")
 			obj(t, x * T + 32, y * T + 58, 150)
-	solido_tiles(0, 0, w, 2)
-	solido_tiles(0, h - 2, w, 2)
-	solido_tiles(0, 0, 2, h)
-	solido_tiles(w - 2, 0, 2, h)
+	for faixa in [[0, 0, w, 2], [0, h - 2, w, 2], [0, 0, 2, h], [w - 2, 0, 2, h]]:
+		for tx in range(faixa[0], faixa[0] + faixa[2]):
+			for ty in range(faixa[1], faixa[1] + faixa[3]):
+				if Vector2i(tx, ty) not in aberturas:
+					solido_tiles(tx, ty, 1, 1)
 
 func entrar_area(nova: String, destino: Vector2) -> void:
 	area = nova
@@ -346,6 +354,7 @@ func construir_area() -> void:
 	match area:
 		"vila": construir_vila()
 		"floresta": construir_floresta()
+		"montanha", "palacio", "lago", "deserto", "ruinas": construir_regiao(area)
 		"s1", "s2", "s3", "s4", "s5", "s6", "s7": construir_santuario(area)
 		_: construir_interior(area)
 	gerar_inimigos()
@@ -366,12 +375,35 @@ func placa(x: float, y: float, titulo: String, texto: String) -> void:
 	placas.append({"pos": Vector2(x, y), "titulo": titulo, "texto": texto})
 	obj("cenario/placa.png", x, y, 74, 44)
 
+func decorar_campo(semente: int, w: int, h: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente * 977
+	var pecas := ["cenario/arbusto-flores.png", "cenario/cogumelos.png", "cenario/pedra.png",
+		"cenario/arbusto-cortavel.png", "cenario/arvore-redonda.png", "cenario/arvore-florida.png"]
+	for i in 130:
+		var px := rng.randf_range(3.0, float(w - 3)) * T
+		var py := rng.randf_range(3.4, float(h - 2.6)) * T
+		if px > 18.5 * T and px < 25.5 * T:
+			continue # caminho central livre
+		if circulo_colide(Vector2(px, py), 86.0):
+			continue
+		var peca: String = pecas[rng.randi_range(0, pecas.size() - 1)]
+		var altura := 165.0 if "arvore" in peca else (96.0 if "pedra" in peca else 74.0)
+		obj(peca, px, py, altura, 46.0 if "arvore" in peca else 0.0)
+
 func construir_vila() -> void:
 	area_dados = {"nome": "Vila de Aethel", "w": 44, "h": 30, "chao": "grama"}
 	var aberturas: Array = []
 	for x in range(20, 24):
 		aberturas.append(Vector2i(x, 28))
 		aberturas.append(Vector2i(x, 29))
+		aberturas.append(Vector2i(x, 0))
+		aberturas.append(Vector2i(x, 1))
+	for y in range(13, 17):
+		aberturas.append(Vector2i(0, y))
+		aberturas.append(Vector2i(1, y))
+		aberturas.append(Vector2i(42, y))
+		aberturas.append(Vector2i(43, y))
 	arvores_borda(44, 30, aberturas)
 	# casas (4 + oficina do mestre)
 	obj("cenario/oficina-eldan.png", 8 * T, 8.2 * T, 330, 380)
@@ -400,6 +432,7 @@ func construir_vila() -> void:
 	# arvores secas extras nas Cinzas (bloqueiam atalhos)
 	obj("cenario/arvore-seca.png", 22 * T, 20.5 * T, 190, 60, "cinzas")
 	obj("cenario/arvore-seca.png", 18 * T, 10.5 * T, 190, 60, "cinzas")
+	decorar_campo(7, 44, 30)
 	placa(22 * T, 18.6 * T, "Praça da Vila", "Vila de Aethel. Ao sul fica a Floresta dos Sinos. O Santuário da Terra dorme além das árvores.")
 	placa(21.2 * T, 26.4 * T, "Caminho do Sul", "Floresta dos Sinos ao sul. Cuidado com saqueadores e geleias de cinzas.")
 	placa(8 * T, 9.6 * T, "Oficina do Mestre Eldan", "Cartógrafo-mor de Aethel. Fechado desde o desaparecimento do mestre.")
@@ -416,6 +449,10 @@ func construir_vila() -> void:
 	saidas.append({"rect": Rect2(7.5 * T, 19.8 * T, 64, 40), "para": "int-pocoes", "pos": Vector2(12 * T, 11.6 * T), "nome": "Poções da Lysa"})
 	saidas.append({"rect": Rect2(35.5 * T, 19.8 * T, 64, 40), "para": "int-taverna", "pos": Vector2(12 * T, 11.6 * T), "nome": "Taverna da Tilda"})
 	saidas.append({"rect": Rect2(20 * T, 29.2 * T, 4 * T, 60), "para": "floresta", "pos": Vector2(22 * T, 3.4 * T), "nome": "Floresta dos Sinos"})
+	saidas.append({"rect": Rect2(20 * T, 0, 4 * T, 56), "para": "montanha", "pos": Vector2(18 * T, 22.6 * T), "nome": "Montanha do Norte"})
+	saidas.append({"rect": Rect2(42.8 * T, 13 * T, 60, 4 * T), "para": "palacio", "pos": Vector2(3.4 * T, 13 * T), "nome": "Palácio de Aethel"})
+	saidas.append({"rect": Rect2(0, 13 * T, 56, 4 * T), "para": "deserto", "pos": Vector2(32.6 * T, 13 * T), "nome": "Deserto do Cânion"})
+	placa(22 * T, 4.2 * T, "Norte e Leste", "Ao norte, a Montanha e a torre de vigia. A leste, o Palácio cercado pelo rio. A oeste, o Deserto do Cânion.")
 
 func construir_floresta() -> void:
 	area_dados = {"nome": "Floresta dos Sinos", "w": 44, "h": 34, "chao": "floresta"}
@@ -451,6 +488,7 @@ func construir_floresta() -> void:
 	obj("cenario/lenha.png", 28 * T, 24 * T, 80, 90)
 	obj("cenario/pedra.png", 12 * T, 14 * T, 110, 96)
 	# clareira do bau da bussola (nordeste), guardada
+	decorar_campo(11, 44, 34)
 	bau("bau_bussola", 35 * T, 5.6 * T, "bussola", "itens/bau-real-fechado.png")
 	placa(22 * T, 5 * T, "Floresta dos Sinos", "Dizem que sinos tocam sozinhos quando uma fenda se abre. A clareira a nordeste guarda algo antigo.")
 	placa(22 * T, 29.6 * T, "Santuário da Terra", "Ao sul, a porta de pedra do Santuário Elemental da Terra. Só a Bússola de Vidro abre o caminho.")
@@ -460,6 +498,102 @@ func construir_floresta() -> void:
 	saidas.append({"rect": Rect2(20 * T, 0, 4 * T, 50), "para": "vila", "pos": Vector2(22 * T, 27.6 * T), "nome": "Vila de Aethel"})
 	saidas.append({"rect": Rect2(20 * T, 33.2 * T, 4 * T, 60), "para": "s1", "pos": Vector2(15 * T, 14.6 * T), "nome": "Santuário da Terra", "exige_bussola": true})
 
+
+func saida_borda(lado: String, para: String, destino: Vector2, nome: String) -> void:
+	var rect := Rect2()
+	match lado:
+		"n": rect = Rect2(16 * T, 0, 4 * T, 56)
+		"s": rect = Rect2(16 * T, 25.2 * T, 4 * T, 60)
+		"o": rect = Rect2(0, 11 * T, 56, 4 * T)
+		"l": rect = Rect2(34.8 * T, 11 * T, 60, 4 * T)
+	saidas.append({"rect": rect, "para": para, "pos": destino, "nome": nome})
+
+func construir_regiao(qual: String) -> void:
+	var nomes := {"montanha": "Montanha do Norte", "palacio": "Palácio de Aethel",
+		"lago": "Lago do Sudeste", "deserto": "Deserto do Cânion", "ruinas": "Ruínas do Leste"}
+	area_dados = {"nome": nomes[qual], "w": 36, "h": 26, "chao": "grama"}
+	var aberturas: Array = []
+	for x in range(16, 20):
+		aberturas.append(Vector2i(x, 0)); aberturas.append(Vector2i(x, 1))
+		aberturas.append(Vector2i(x, 24)); aberturas.append(Vector2i(x, 25))
+	for y in range(11, 15):
+		aberturas.append(Vector2i(0, y)); aberturas.append(Vector2i(1, y))
+		aberturas.append(Vector2i(34, y)); aberturas.append(Vector2i(35, y))
+	arvores_borda(36, 26, aberturas, qual in ["deserto", "ruinas"])
+	match qual:
+		"montanha":
+			for p in [Vector2(6, 6), Vector2(11, 4), Vector2(26, 5), Vector2(31, 8), Vector2(8, 12), Vector2(29, 15), Vector2(13, 9)]:
+				obj("cenario/pedra.png", p.x * T, p.y * T, 190, 150, "ambos", Color(0.82, 0.74, 0.68))
+			obj("cenario/guilda.png", 18 * T, 7.6 * T, 380, 380, "ambos", Color(0.9, 0.88, 1.0))
+			obj("cenario/cabana.png", 9 * T, 18 * T, 260, 300, "ambos", Color(1.05, 0.9, 0.78))
+			obj("cenario/casa-palha.png", 27 * T, 19 * T, 280, 320, "ambos", Color(0.95, 0.85, 0.7))
+			aguas.append(Rect2(23 * T, 10 * T, 2 * T, 9 * T))
+			solido_tiles(23, 10, 2, 9)
+			placa(18 * T, 12.4 * T, "Torre de Vigia", "Da torre se vê o reino inteiro: vila a oeste, palácio no centro, lago ao sudeste.")
+			npc("Vigia Sana", "npc-ferreiro", 20.6 * T, 11.4 * T, "sana")
+			animal("cao", 15 * T, 17 * T)
+			saida_borda("s", "vila", Vector2(22 * T, 3.4 * T), "Vila de Aethel")
+			saida_borda("l", "ruinas", Vector2(3.4 * T, 13 * T), "Ruínas do Leste")
+		"palacio":
+			aguas.append(Rect2(4 * T, 3 * T, 28 * T, 2 * T))
+			aguas.append(Rect2(4 * T, 20 * T, 28 * T, 2 * T))
+			solido_tiles(4, 3, 13, 2); solido_tiles(20, 3, 12, 2)
+			solido_tiles(4, 20, 13, 2); solido_tiles(20, 20, 12, 2)
+			obj("cenario/guilda.png", 18 * T, 10.4 * T, 460, 520, "ambos", Color(1.05, 1.0, 0.92))
+			obj("cenario/casa-telha.png", 8 * T, 13 * T, 300, 330, "ambos", Color(0.92, 0.9, 1.08))
+			obj("cenario/loja-geral.png", 28 * T, 13 * T, 310, 400, "ambos", Color(1.06, 0.95, 0.85))
+			obj("cenario/fonte.png", 18 * T, 16.6 * T, 280, 280)
+			obj("cenario/banca-frutas.png", 12.4 * T, 17.4 * T, 150, 150)
+			obj("cenario/banca-peixe.png", 23.6 * T, 17.4 * T, 150, 150)
+			npc("Capitão Rurik", "guarda", 15.4 * T, 15 * T, "rurik")
+			npc("Guarda Breno", "guarda", 20.6 * T, 15 * T, "breno")
+			npc("Pip", "npc-dono-loja-geral", 12.4 * T, 18.6 * T, "pip")
+			npc("Nara", "npc-taverneiro", 23.6 * T, 18.6 * T, "nara")
+			animal("gato", 18 * T, 19 * T)
+			placa(18 * T, 13.8 * T, "Palácio de Aethel", "O rio abraça o palácio. Pontes ao norte e ao sul, ruínas a leste, lago ao sudeste.")
+			saida_borda("o", "vila", Vector2(41.6 * T, 15 * T), "Vila de Aethel")
+			saida_borda("l", "ruinas", Vector2(3.4 * T, 13 * T), "Ruínas do Leste")
+			saida_borda("s", "lago", Vector2(18 * T, 3.4 * T), "Lago do Sudeste")
+		"lago":
+			aguas.append(Rect2(10 * T, 8 * T, 18 * T, 11 * T))
+			solido_tiles(10, 8, 8, 11); solido_tiles(21, 8, 7, 11)
+			solido_tiles(18, 8, 3, 4); solido_tiles(18, 15, 3, 4)
+			bau("bau_lago", 19.5 * T, 13.4 * T, "moedas", "itens/bau-real-fechado.png")
+			obj("cenario/cabana.png", 6 * T, 8 * T, 260, 300, "ambos", Color(0.9, 1.02, 0.95))
+			obj("cenario/banca-peixe.png", 30 * T, 7 * T, 160, 160)
+			npc("Pescadora Iara", "npc-taverneiro", 29 * T, 9.4 * T, "iara")
+			animal("galinha", 7 * T, 15 * T)
+			animal("gato", 31 * T, 16 * T)
+			placa(18 * T, 6.4 * T, "Lago do Sudeste", "Uma ilha no meio do lago guarda um segredo antigo. A ponte de terra leva até lá.")
+			saida_borda("n", "palacio", Vector2(18 * T, 22.6 * T), "Palácio de Aethel")
+			saida_borda("o", "deserto", Vector2(32.6 * T, 13 * T), "Deserto do Cânion")
+		"deserto":
+			for p in [Vector2(7, 6), Vector2(14, 9), Vector2(26, 6), Vector2(30, 15), Vector2(10, 19), Vector2(22, 20)]:
+				obj("cenario/pedra.png", p.x * T, p.y * T, 170, 140, "ambos", Color(1.12, 0.92, 0.7))
+			obj("cenario/cabana.png", 18 * T, 9 * T, 270, 310, "ambos", Color(1.1, 0.95, 0.78))
+			obj("cenario/casa-palha.png", 9 * T, 15 * T, 280, 320, "ambos", Color(1.08, 0.98, 0.8))
+			obj("cenario/banca-frutas.png", 24 * T, 14 * T, 150, 150, "ambos", Color(1.05, 0.95, 0.85))
+			npc("Mercador Omar", "npc-dono-loja-geral", 24 * T, 15.6 * T, "omar")
+			animal("cao", 16 * T, 17 * T)
+			placa(18 * T, 12.6 * T, "Deserto do Cânion", "Areia, pedra e silêncio. A leste fica o lago; a nordeste, a vila.")
+			saida_borda("l", "vila", Vector2(3.4 * T, 15 * T), "Vila de Aethel")
+		"ruinas":
+			for p in [Vector2(8, 7), Vector2(15, 5), Vector2(24, 8), Vector2(29, 14), Vector2(11, 17), Vector2(21, 19)]:
+				obj("cenario/pedra.png", p.x * T, p.y * T, 180, 150, "ambos", Color(0.78, 0.76, 0.85))
+			obj("cenario/guilda.png", 18 * T, 9 * T, 360, 420, "ambos", Color(0.72, 0.7, 0.8))
+			obj("cenario/arvore-seca.png", 7 * T, 14 * T, 200, 60)
+			obj("cenario/arvore-seca.png", 29 * T, 19 * T, 200, 60)
+			bau("bau_ruinas", 18 * T, 15.4 * T, "moedas", "itens/bau-cinzas-fechado.png")
+			npc("Estudiosa Vera", "npc-alquimista", 15 * T, 13.4 * T, "vera")
+			animal("gato", 24 * T, 17 * T)
+			placa(18 * T, 12.2 * T, "Ruínas do Leste", "Pedras de um templo anterior ao Véu. Nas Cinzas, os sussurros ficam mais altos.")
+			saida_borda("o", "palacio", Vector2(32.6 * T, 13 * T), "Palácio de Aethel")
+			saida_borda("s", "lago", Vector2(18 * T, 3.4 * T), "Lago do Sudeste")
+	for p in [Vector2(6, 15), Vector2(30, 10), Vector2(12, 21), Vector2(27, 21)]:
+		obj("cenario/arvore-seca.png", p.x * T, p.y * T, 195, 60, "cinzas")
+	obj("cenario/arvore-seca.png", 18 * T, 18.6 * T, 195, 70, "cinzas")
+	decorar_campo(qual.length() * 13, 36, 26)
+
 func construir_interior(qual: String) -> void:
 	var nomes := {"int-oficina": "Oficina de Eldan", "int-loja": "Loja do Bram",
 		"int-pocoes": "Poções da Lysa", "int-taverna": "Taverna da Tilda"}
@@ -468,32 +602,42 @@ func construir_interior(qual: String) -> void:
 	solido_tiles(0, 13, 24, 1)
 	solido_tiles(0, 0, 1, 14)
 	solido_tiles(23, 0, 1, 14)
-	obj("interiores/tapete.png", 12 * T, 9.4 * T, 260)
+	obj("interiores/tapete.png", 12 * T, 10.2 * T, 270)
 	match qual:
 		"int-oficina":
-			obj("interiores/escrivaninha.png", 8 * T, 4.6 * T, 150, 210)
-			obj("interiores/estante-pergaminhos.png", 15 * T, 4.4 * T, 230, 130)
-			obj("interiores/mapa-quadro.png", 12 * T, 3.4 * T, 130)
-			obj("interiores/lareira.png", 19 * T, 4.6 * T, 190, 200)
-			placas.append({"pos": Vector2(8 * T, 5.6 * T), "titulo": "Mesa de Eldan",
+			obj("interiores/escrivaninha.png", 6.4 * T, 5.4 * T, 210, 280)
+			obj("interiores/estante-pergaminhos.png", 17.6 * T, 5.2 * T, 300, 170)
+			obj("interiores/mapa-quadro.png", 12 * T, 3.6 * T, 170)
+			obj("interiores/lareira.png", 20.8 * T, 5.6 * T, 250, 250)
+			obj("interiores/cadeira-balanco.png", 4.4 * T, 9.4 * T, 170, 110)
+			obj("interiores/mesinha-livro.png", 19.4 * T, 9.6 * T, 160, 140)
+			obj("interiores/planta.png", 3.2 * T, 5.8 * T, 160, 90)
+			placas.append({"pos": Vector2(6.4 * T, 6.6 * T), "titulo": "Mesa de Eldan",
 				"texto": "Mapas pela metade e uma nota: a fenda da floresta guarda a bússola. Não confie no reflexo, Lior."})
 		"int-loja":
-			obj("interiores/prateleira.png", 7 * T, 4.4 * T, 220, 240)
-			obj("interiores/mesa.png", 12 * T, 6.4 * T, 130, 230)
-			obj("interiores/barril.png", 18 * T, 5 * T, 110, 80)
-			obj("interiores/caixa.png", 17 * T, 8 * T, 100, 90)
-			npc("Bram", "npc-dono-loja-geral", 12 * T, 5.2 * T, "bram")
+			obj("interiores/prateleira.png", 5.6 * T, 5.2 * T, 290, 310)
+			obj("interiores/prateleira.png", 18.4 * T, 5.2 * T, 290, 310)
+			obj("interiores/mesa.png", 12 * T, 7.6 * T, 180, 300)
+			obj("interiores/barril.png", 4.2 * T, 9.8 * T, 150, 105)
+			obj("interiores/caixa.png", 19.8 * T, 9.8 * T, 140, 120)
+			obj("interiores/planta.png", 21.2 * T, 7.4 * T, 160, 90)
+			npc("Bram", "npc-dono-loja-geral", 12 * T, 6.2 * T, "bram")
 		"int-pocoes":
-			obj("interiores/prateleira.png", 8 * T, 4.4 * T, 220, 240)
-			obj("interiores/mesinha-livro.png", 15 * T, 6 * T, 120, 110)
-			obj("interiores/planta.png", 18 * T, 7 * T, 120, 70)
-			npc("Lysa", "npc-alquimista", 11 * T, 6.4 * T, "lysa")
+			obj("interiores/prateleira.png", 6 * T, 5.2 * T, 290, 310)
+			obj("interiores/mesinha-livro.png", 16.4 * T, 7.4 * T, 170, 150)
+			obj("interiores/planta.png", 20 * T, 6 * T, 170, 95)
+			obj("interiores/planta.png", 3.6 * T, 9.6 * T, 160, 90)
+			obj("interiores/cadeira-balanco.png", 19.6 * T, 10.2 * T, 170, 110)
+			obj("interiores/barril.png", 10.4 * T, 10.4 * T, 150, 105)
+			npc("Lysa", "npc-alquimista", 12.4 * T, 7.6 * T, "lysa")
 		"int-taverna":
-			obj("interiores/mesa.png", 8 * T, 6.4 * T, 130, 230)
-			obj("interiores/mesa-vertical.png", 16 * T, 6.4 * T, 170, 130)
-			obj("interiores/lareira.png", 12 * T, 4.2 * T, 190, 200)
-			obj("interiores/barril.png", 19 * T, 9 * T, 110, 80)
-			npc("Tilda", "npc-taverneiro", 12 * T, 8.6 * T, "tilda")
+			obj("interiores/mesa.png", 6.2 * T, 7.6 * T, 180, 300)
+			obj("interiores/mesa-vertical.png", 17.8 * T, 7.6 * T, 230, 170)
+			obj("interiores/lareira.png", 12 * T, 5.2 * T, 260, 260)
+			obj("interiores/barril.png", 20.6 * T, 10.4 * T, 150, 105)
+			obj("interiores/barril.png", 3.8 * T, 10.4 * T, 150, 105)
+			obj("interiores/banquinho.png", 9.6 * T, 10.2 * T, 110, 90)
+			npc("Tilda", "npc-taverneiro", 12 * T, 9.2 * T, "tilda")
 	var volta := {"int-oficina": Vector2(8 * T, 9.4 * T), "int-loja": Vector2(29 * T, 9.2 * T),
 		"int-pocoes": Vector2(8 * T, 21.4 * T), "int-taverna": Vector2(36 * T, 21.4 * T)}
 	saidas.append({"rect": Rect2(11.4 * T, 12.6 * T, 1.2 * T, 50), "para": "vila",
@@ -645,6 +789,10 @@ func gerar_inimigos() -> void:
 			else:
 				lista = [["saqueador", 12, 10], ["geleia", 17, 13], ["arqueiro", 31, 20],
 					["saqueador", 33, 8], ["geleia", 10, 23], ["arqueiro", 15, 27], ["escaravelho", 27, 12]]
+		"montanha", "deserto", "ruinas":
+			lista = [[ "saqueador", 10, 10], ["geleia", 26, 16]] if not plano_cinzas else [["lobo", 10, 10], ["fogo", 26, 16]]
+		"lago":
+			lista = [["geleia", 8, 18], ["escaravelho", 29, 19]] if not plano_cinzas else [["fogo", 8, 18], ["aparicao", 29, 19]]
 		"s1":
 			lista = [["geleia", 10, 10], ["escaravelho", 22, 6]] if not plano_cinzas else [["fogo", 10, 10], ["aparicao", 22, 6]]
 		"s2":
@@ -706,13 +854,16 @@ func circulo_colide(p: Vector2, raio: float, ignorar_bloco := {}) -> bool:
 	return false
 
 func mover_entidade(p: Vector2, delta_pos: Vector2, raio: float) -> Vector2:
+	var passos := maxi(1, int(ceil(delta_pos.length() / 7.0)))
 	var novo := p
-	var tentativa := Vector2(p.x + delta_pos.x, p.y)
-	if not circulo_colide(tentativa, raio):
-		novo.x = tentativa.x
-	tentativa = Vector2(novo.x, p.y + delta_pos.y)
-	if not circulo_colide(tentativa, raio):
-		novo.y = tentativa.y
+	for i in passos:
+		var passo := delta_pos / float(passos)
+		var tentativa := Vector2(novo.x + passo.x, novo.y)
+		if not circulo_colide(tentativa, raio):
+			novo.x = tentativa.x
+		tentativa = Vector2(novo.x, novo.y + passo.y)
+		if not circulo_colide(tentativa, raio):
+			novo.y = tentativa.y
 	return novo
 
 func posicao_livre_no_outro_mundo(p: Vector2) -> bool:
@@ -783,15 +934,20 @@ func _process(delta: float) -> void:
 		if transicao_t >= 0.9:
 			transicao_t = -1.0
 	# camera suave
-	var alvo_cam := pos
+	var alvo_cam := pos + dir * 36.0
 	var w := float(area_dados.get("w", 44)) * T
 	var h := float(area_dados.get("h", 30)) * T
 	var tela := get_viewport_rect().size
-	alvo_cam.x = clampf(alvo_cam.x, tela.x / 2.0, maxf(tela.x / 2.0, w - tela.x / 2.0))
-	alvo_cam.y = clampf(alvo_cam.y, tela.y / 2.0, maxf(tela.y / 2.0, h - tela.y / 2.0))
-	if w <= tela.x: alvo_cam.x = w / 2.0
-	if h <= tela.y: alvo_cam.y = h / 2.0
-	camera = camera.lerp(alvo_cam, minf(1.0, delta * 6.0))
+	var vista := tela / zoom_atual()
+	alvo_cam.x = clampf(alvo_cam.x, vista.x / 2.0, maxf(vista.x / 2.0, w - vista.x / 2.0))
+	alvo_cam.y = clampf(alvo_cam.y, vista.y / 2.0, maxf(vista.y / 2.0, h - vista.y / 2.0))
+	if w <= vista.x: alvo_cam.x = w / 2.0
+	if h <= vista.y: alvo_cam.y = h / 2.0
+	camera = camera.lerp(alvo_cam, minf(1.0, delta * 4.2))
+	# garantia: Lior sempre enquadrado com margem, mesmo nas bordas
+	var margem := Vector2(240.0, 200.0) / zoom_atual()
+	camera.x = clampf(camera.x, pos.x - vista.x / 2.0 + margem.x, pos.x + vista.x / 2.0 - margem.x)
+	camera.y = clampf(camera.y, pos.y - vista.y / 2.0 + margem.y, pos.y + vista.y / 2.0 - margem.y)
 	if shot_nome != "":
 		if shot_nome == "ataque":
 			ataque_t = 0.16
@@ -894,6 +1050,11 @@ func atualizar_jogo(delta: float) -> void:
 	for b in baus:
 		if b.anim > 0.0 and b.anim < 1.0:
 			b.anim = minf(1.0, b.anim + delta * 2.2)
+	# limites duros do mapa: nunca sair para o vazio
+	var limite_w := float(area_dados.get("w", 44)) * T
+	var limite_h := float(area_dados.get("h", 30)) * T
+	pos.x = clampf(pos.x, 40.0, limite_w - 40.0)
+	pos.y = clampf(pos.y, 40.0, limite_h - 24.0)
 	# checkpoint automatico
 	if area in ["vila", "s1", "s6"] and pos.distance_to(checkpoint.pos) > 10.0:
 		if checkpoint.area != area:
@@ -1001,8 +1162,12 @@ func passear(e: Dictionary, delta: float, velocidade: float, raio_casa: float) -
 		e.andando = false
 		return
 	if e.pos.distance_to(e.alvo) < 8.0:
-		e.espera = randf_range(1.2, 3.2)
-		e.alvo = e.casa + Vector2(randf_range(-raio_casa, raio_casa), randf_range(-raio_casa * 0.6, raio_casa * 0.6))
+		e.espera = randf_range(0.7, 1.9)
+		for tentativa in 6:
+			var candidato: Vector2 = e.casa + Vector2(randf_range(-raio_casa, raio_casa), randf_range(-raio_casa * 0.6, raio_casa * 0.6))
+			if not circulo_colide(candidato, 20.0):
+				e.alvo = candidato
+				break
 		e.andando = false
 		return
 	var direcao: Vector2 = (e.alvo - e.pos).normalized()
@@ -1021,7 +1186,7 @@ func atualizar_npcs(delta: float) -> void:
 			n.dir = (pos - n.pos).normalized()
 			n.t += delta
 		else:
-			passear(n, delta, 52.0, 150.0)
+			passear(n, delta, 66.0, 120.0 if area.begins_with("int-") else 200.0)
 
 func atualizar_animais(delta: float) -> void:
 	for a in animais:
@@ -1289,6 +1454,10 @@ func abrir_bau(b: Dictionary) -> void:
 		"chave":
 			chaves += 1
 			mostrar_item("itens/chave.png", "Chave Pequena", "Abre uma porta trancada do santuário.")
+		"moedas":
+			moedas += 40
+			gemas += 2
+			mostrar_item("itens/moeda-ouro.png", "Tesouro escondido", "Quarenta moedas e dois fragmentos das Cinzas.")
 		"chave_chefe":
 			chave_chefe = true
 			objetivo = "Abra a câmara do Guardião ao norte"
@@ -1346,6 +1515,20 @@ func falas(quem: String) -> Array:
 		"lysa":
 			return ["Poções de cura, de coragem e de não virar cinza. A última está em falta.",
 				"Nas Cinzas, os bichos mudam: lobo no lugar de saqueador, aparição no lugar de arqueiro."]
+		"sana":
+			return ["Da torre eu vejo fendas abrindo e fechando sobre a floresta.", "Se o reflexo da montanha sussurrar seu nome, não responda."]
+		"breno":
+			return ["Alto! Brincadeira. O Capitão Rurik manda dizer que você tem passagem livre.", "O palácio anda quieto desde que o mestre Eldan sumiu."]
+		"pip":
+			return ["Frutas da vila, preço de amigo! A Nara diz que eu falo demais.", "Viu o lago ao sudeste? Tem uma ilha com baú, dizem."]
+		"nara":
+			return ["Peixe fresco do rio do palácio!", "O Pip exagera, mas a ilha do lago é real. Leve a bússola."]
+		"iara":
+			return ["Pesco aqui desde menina. Nas Cinzas, o lago fica parado como vidro.", "A ilha guarda um baú antigo. A ponte de terra aparece nos dois planos."]
+		"omar":
+			return ["Água, tâmaras e mapas do cânion, viajante!", "O deserto esconde pedras mais velhas que o reino. E escorpiões, mas esses eu não vendo."]
+		"vera":
+			return ["Estudo as ruínas há anos. As pedras foram cortadas antes do Véu existir.", "Nas Cinzas, dá para ler inscrições que na Luz estão apagadas."]
 	return ["..."]
 
 # ---------------------------------------------------------------- entrada
@@ -1371,7 +1554,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenDrag:
 		toques[event.index] = event.position
 		if event.index == joy_id:
-			joy_vec = (event.position - joy_base) / 90.0
+			joy_vec = (event.position - joy_base) / 68.0
 			if joy_vec.length() > 1.0:
 				joy_vec = joy_vec.normalized()
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1585,18 +1768,19 @@ func toque_pressionado(p: Vector2, indice: int) -> void:
 							estado = "pausa"
 							pausa_i = 0
 					return
-			# joystick a esquerda
-			if p.x < tela.x * 0.45 and p.y > tela.y * 0.35:
+			# joystick fixo a esquerda (uma base so, sem fantasma)
+			var base_fixa := Vector2(176, tela.y - 176)
+			if not joy_ativo and p.distance_to(base_fixa) < 190.0:
 				joy_ativo = true
 				joy_id = indice
-				joy_base = p
-				joy_vec = Vector2.ZERO
+				joy_base = base_fixa
+				joy_vec = ((p - base_fixa) / 68.0).limit_length(1.0)
 
 func menu_itens() -> Array:
 	return ["Novo Jogo", "Continuar", "Como Jogar", "Ajustes", "Sair"]
 
 func rect_menu_item(i: int, tela: Vector2) -> Rect2:
-	return Rect2(tela.x / 2.0 - 260, tela.y * 0.52 + i * 86.0, 520, 72)
+	return Rect2(tela.x / 2.0 - 290, tela.y * 0.47 + 24.0 + i * 86.0, 580, 72)
 
 func rect_ajuste_item(i: int, tela: Vector2) -> Rect2:
 	return Rect2(tela.x / 2.0 - 380, tela.y * 0.24 + i * 72.0, 760, 60)
@@ -1613,6 +1797,7 @@ func desenhar_sprite(caminho: String, base: Vector2, altura: float, cor := Color
 	var t := tex(caminho)
 	if t == null:
 		return
+	altura *= escala_mundo
 	var largura := altura * float(t.get_width()) / float(t.get_height())
 	var rect := Rect2(base.x - largura / 2.0, base.y - altura, largura, altura)
 	if espelhar:
@@ -1623,14 +1808,15 @@ func desenhar_sprite(caminho: String, base: Vector2, altura: float, cor := Color
 		draw_texture_rect(t, rect, false, cor)
 
 func sombra(base: Vector2, largura: float) -> void:
+	largura *= escala_mundo * 0.82
 	var pontos := PackedVector2Array()
 	for i in 20:
 		var ang := TAU * i / 20.0
 		pontos.append(base + Vector2(cos(ang) * largura / 2.0, sin(ang) * largura / 6.0))
-	draw_colored_polygon(pontos, Color(0, 0, 0, 0.28))
+	draw_colored_polygon(pontos, Color(0, 0, 0, 0.17))
 
 func tint_mundo() -> Color:
-	return Color(0.62, 0.58, 0.78) if plano_cinzas else Color.WHITE
+	return Color(0.58, 0.5, 0.72) if plano_cinzas else Color.WHITE
 
 func _draw() -> void:
 	var tela := get_viewport_rect().size
@@ -1661,7 +1847,7 @@ func _draw() -> void:
 		var a := sin(p * PI) * 0.55
 		var cor := Color(0.45, 0.3, 0.85, a) if fenda_para_cinzas else Color(1.0, 0.8, 0.4, a)
 		draw_rect(Rect2(Vector2.ZERO, tela), cor)
-		var centro := pos - camera + tela / 2.0
+		var centro := para_tela(pos, tela)
 		for i in 3:
 			draw_arc(centro + Vector2(0, -50), 40.0 + p * 190.0 + i * 26.0, tempo * 6.0, tempo * 6.0 + 4.4, 40, Color(1, 1, 1, a), 5.0)
 
@@ -1676,24 +1862,46 @@ func desenhar_titulo(tela: Vector2) -> void:
 	desenhar_fundo_titulo(tela)
 	var pulso := 0.75 + 0.25 * sin(tempo * 3.0)
 	desenhar_texto("TOQUE PARA INICIAR", Vector2(tela.x / 2.0, tela.y * 0.82), 52, Color(1, 0.92, 0.65, pulso), true)
-	desenhar_texto("FSV Studio  •  Um jogo de Fabrício", Vector2(tela.x / 2.0, tela.y - 42), 30, Color(1, 1, 1, 0.85), true)
-	desenhar_texto(VERSAO, Vector2(tela.x - 90, tela.y - 42), 28, Color(1, 1, 1, 0.7), true)
+	desenhar_texto("FSV Studio  •  Um jogo de Fabrício", Vector2(tela.x / 2.0, tela.y - 64), 30, Color(1, 1, 1, 0.85), true)
+	desenhar_texto(VERSAO, Vector2(tela.x - 130, tela.y - 64), 28, Color(1, 1, 1, 0.7), true)
+
+func desenhar_painel(rect: Rect2, alpha := 0.94) -> void:
+	draw_rect(rect, Color(0.13, 0.09, 0.2, alpha))
+	draw_rect(rect, Color(0.85, 0.62, 0.28), false, 4.0)
+	draw_rect(Rect2(rect.position + Vector2(8, 8), rect.size - Vector2(16, 16)), Color(0.62, 0.45, 0.22, 0.85), false, 2.0)
+	for canto in [rect.position, rect.position + Vector2(rect.size.x, 0), rect.position + Vector2(0, rect.size.y), rect.position + rect.size]:
+		var losango := PackedVector2Array([canto + Vector2(0, -11), canto + Vector2(11, 0), canto + Vector2(0, 11), canto + Vector2(-11, 0)])
+		draw_colored_polygon(losango, Color(0.55, 0.35, 0.85))
+		draw_polyline(PackedVector2Array([losango[0], losango[1], losango[2], losango[3], losango[0]]), Color(0.95, 0.78, 0.42), 2.0)
 
 func desenhar_botao_menu(texto: String, rect: Rect2, selecionado: bool, habilitado := true) -> void:
-	var fundo := Color(0.16, 0.11, 0.28, 0.92) if not selecionado else Color(0.45, 0.3, 0.12, 0.97)
-	draw_rect(rect, fundo)
-	draw_rect(rect, Color(1, 0.8, 0.4) if selecionado else Color(0.65, 0.52, 0.3), false, 4.0)
+	var r := rect
 	if selecionado:
-		desenhar_sprite("res://assets/itens/gema-verde.png", Vector2(rect.position.x + 44, rect.position.y + rect.size.y - 8), 46)
+		r = Rect2(rect.position - Vector2(10, 3), rect.size + Vector2(20, 6))
+		draw_rect(Rect2(r.position - Vector2(6, 6), r.size + Vector2(12, 12)), Color(1, 0.8, 0.4, 0.22))
+	var fundo := Color(0.32, 0.2, 0.1, 0.96) if selecionado else Color(0.15, 0.1, 0.24, 0.92)
+	draw_rect(r, fundo)
+	draw_rect(r, Color(1, 0.82, 0.42) if selecionado else Color(0.66, 0.52, 0.3), false, 4.0 if selecionado else 3.0)
+	draw_rect(Rect2(r.position + Vector2(6, 6), r.size - Vector2(12, 12)), Color(0.85, 0.65, 0.35, 0.75 if selecionado else 0.45), false, 2.0)
+	for lado in [-1.0, 1.0]:
+		var c := Vector2(r.position.x + (26.0 if lado < 0 else r.size.x - 26.0), r.position.y + r.size.y / 2.0)
+		var losango := PackedVector2Array([c + Vector2(0, -9), c + Vector2(9, 0), c + Vector2(0, 9), c + Vector2(-9, 0)])
+		draw_colored_polygon(losango, Color(0.6, 0.38, 0.92) if selecionado else Color(0.45, 0.34, 0.55))
+	if selecionado:
+		desenhar_sprite("res://assets/itens/bussola-rachada.png", Vector2(r.position.x + 58, r.position.y + r.size.y - 6), 62)
 	var cor := Color(1, 0.94, 0.75) if habilitado else Color(0.55, 0.52, 0.5)
-	desenhar_texto(texto, Vector2(rect.position.x + rect.size.x / 2.0, rect.position.y + rect.size.y / 2.0 + 17), 44, cor, true)
+	desenhar_texto(texto.to_upper(), Vector2(r.position.x + r.size.x / 2.0, r.position.y + r.size.y / 2.0 + 17), 44, cor, true)
 
 func desenhar_menu(tela: Vector2) -> void:
 	desenhar_fundo_titulo(tela)
 	var itens := menu_itens()
+	var painel := Rect2(tela.x / 2.0 - 330, tela.y * 0.47, 660, itens.size() * 86.0 + 36.0)
+	desenhar_painel(painel, 0.82)
 	for i in itens.size():
 		desenhar_botao_menu(itens[i], rect_menu_item(i, tela), i == menu_i, i != 1 or existe_save())
-	desenhar_texto("Setas ou toque para escolher  •  Enter confirma", Vector2(tela.x / 2.0, tela.y - 40), 30, Color(1, 1, 1, 0.8), true)
+	desenhar_texto("SETAS OU TOQUE PARA ESCOLHER  •  ENTER CONFIRMA", Vector2(tela.x / 2.0, tela.y - 58), 28, Color(1, 1, 1, 0.85), true)
+	desenhar_texto("FSV STUDIO  •  UM JOGO DE FABRÍCIO", Vector2(250, tela.y - 58), 26, Color(1, 1, 1, 0.7), true)
+	desenhar_texto(VERSAO, Vector2(tela.x - 130, tela.y - 58), 26, Color(1, 1, 1, 0.7), true)
 
 func desenhar_intro(tela: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.05, 0.04, 0.1))
@@ -1711,7 +1919,11 @@ func desenhar_intro(tela: Vector2) -> void:
 	draw_texture_rect(t, Rect2(area_img.position + (area_img.size - tam) / 2.0, tam), false)
 	draw_rect(Rect2(area_img.position + (area_img.size - tam) / 2.0, tam), Color(1, 0.8, 0.4), false, 4.0)
 	desenhar_texto_quebrado(p[1], Rect2(tela.x * 0.14, tela.y * 0.7, tela.x * 0.72, 150), 38, Color(1, 0.96, 0.86))
-	desenhar_texto("Toque ou Enter para continuar  (" + str(intro_i + 1) + "/4)", Vector2(tela.x / 2.0, tela.y - 44), 30, Color(1, 1, 1, 0.75), true)
+	var rodape_intro := "TOQUE OU ENTER PARA CONTINUAR  -  " + str(intro_i + 1) + "/4"
+	var larg_r := fonte.get_string_size(rodape_intro, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 64
+	draw_rect(Rect2(tela.x / 2.0 - larg_r / 2.0, tela.y - 104, larg_r, 58), Color(0.13, 0.09, 0.2, 0.92))
+	draw_rect(Rect2(tela.x / 2.0 - larg_r / 2.0, tela.y - 104, larg_r, 58), Color(0.85, 0.62, 0.28), false, 3.0)
+	desenhar_texto(rodape_intro, Vector2(tela.x / 2.0, tela.y - 64), 32, Color(1, 0.95, 0.82), true)
 
 func desenhar_texto_quebrado(texto: String, rect: Rect2, tamanho: int, cor: Color) -> void:
 	var palavras := texto.split(" ")
@@ -1730,9 +1942,8 @@ func desenhar_texto_quebrado(texto: String, rect: Rect2, tamanho: int, cor: Colo
 
 func desenhar_comojogar(tela: Vector2) -> void:
 	desenhar_fundo_titulo(tela)
-	draw_rect(Rect2(tela.x * 0.14, tela.y * 0.1, tela.x * 0.72, tela.y * 0.8), Color(0.08, 0.06, 0.16, 0.94))
-	draw_rect(Rect2(tela.x * 0.14, tela.y * 0.1, tela.x * 0.72, tela.y * 0.8), Color(1, 0.8, 0.4), false, 4.0)
-	desenhar_texto("Como Jogar", Vector2(tela.x / 2.0, tela.y * 0.1 + 72), 58, Color(1, 0.9, 0.6), true)
+	desenhar_painel(Rect2(tela.x * 0.14, tela.y * 0.1, tela.x * 0.72, tela.y * 0.8))
+	desenhar_texto("COMO JOGAR", Vector2(tela.x / 2.0, tela.y * 0.1 + 72), 58, Color(1, 0.9, 0.6), true)
 	var linhas := [
 		"PC: WASD ou setas andam em 8 direções",
 		"Z ou J ataca  •  X ou K usa a bússola  •  Shift ou L rola",
@@ -1750,9 +1961,8 @@ func desenhar_comojogar(tela: Vector2) -> void:
 
 func desenhar_ajustes(tela: Vector2) -> void:
 	desenhar_fundo_titulo(tela)
-	draw_rect(Rect2(tela.x / 2.0 - 430, tela.y * 0.16, 860, tela.y * 0.74), Color(0.08, 0.06, 0.16, 0.95))
-	draw_rect(Rect2(tela.x / 2.0 - 430, tela.y * 0.16, 860, tela.y * 0.74), Color(1, 0.8, 0.4), false, 4.0)
-	desenhar_texto("Ajustes", Vector2(tela.x / 2.0, tela.y * 0.16 + 66), 56, Color(1, 0.9, 0.6), true)
+	desenhar_painel(Rect2(tela.x / 2.0 - 430, tela.y * 0.16, 860, tela.y * 0.74))
+	desenhar_texto("AJUSTES", Vector2(tela.x / 2.0, tela.y * 0.16 + 66), 56, Color(1, 0.9, 0.6), true)
 	var nomes_teclas := {"atacar": "Atacar", "bussola": "Bússola", "rolar": "Rolar", "falar": "Falar", "pausa": "Pausa"}
 	var itens := ["Música: " + str(int(vol_musica * 100)) + "%",
 		"Efeitos: " + str(int(vol_sfx * 100)) + "%",
@@ -1763,11 +1973,12 @@ func desenhar_ajustes(tela: Vector2) -> void:
 	itens.append("Voltar")
 	for i in itens.size():
 		desenhar_botao_menu(itens[i], rect_ajuste_item(i, tela), i == ajustes_i)
-	desenhar_texto("Esquerda e direita ajustam o volume", Vector2(tela.x / 2.0, tela.y - 40), 30, Color(1, 1, 1, 0.8), true)
+	desenhar_texto("Esquerda e direita ajustam o volume", Vector2(tela.x / 2.0, tela.y - 62), 30, Color(1, 1, 1, 0.8), true)
 
 func desenhar_pausa(tela: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.04, 0.03, 0.1, 0.72))
-	desenhar_texto("Pausa", Vector2(tela.x / 2.0, tela.y * 0.34), 72, Color(1, 0.9, 0.6), true)
+	desenhar_painel(Rect2(tela.x / 2.0 - 330, tela.y * 0.47 - 118.0, 660, 5 * 86.0 + 154.0))
+	desenhar_texto("PAUSA", Vector2(tela.x / 2.0, tela.y * 0.47 - 34.0), 68, Color(1, 0.9, 0.6), true)
 	var itens := ["Continuar", "Salvar", "Controles", "Ajustes", "Salvar e sair"]
 	for i in itens.size():
 		desenhar_botao_menu(itens[i], rect_menu_item(i, tela), i == pausa_i)
@@ -1781,17 +1992,18 @@ func desenhar_final(tela: Vector2) -> void:
 	var min_total := int(tempo_jogo) / 60
 	var seg := int(tempo_jogo) % 60
 	desenhar_texto("Tempo de jogo: " + str(min_total) + " min " + str(seg) + " s", Vector2(tela.x / 2.0, tela.y * 0.62), 44, Color.WHITE, true)
-	desenhar_texto("Moedas: " + str(moedas) + "   Gemas: " + str(gemas), Vector2(tela.x / 2.0, tela.y * 0.62 + 64), 38, Color(1, 0.9, 0.65), true)
+	desenhar_texto("Moedas: " + str(moedas) + "   Fragmentos: " + str(gemas), Vector2(tela.x / 2.0, tela.y * 0.62 + 64), 38, Color(1, 0.9, 0.65), true)
 	desenhar_texto("FSV Studio  •  Um jogo de Fabrício", Vector2(tela.x / 2.0, tela.y * 0.8), 36, Color(1, 1, 1, 0.9), true)
-	desenhar_texto("Toque ou Enter para voltar ao menu", Vector2(tela.x / 2.0, tela.y - 52), 30, Color(1, 1, 1, 0.75), true)
+	desenhar_texto("Toque ou Enter para voltar ao menu", Vector2(tela.x / 2.0, tela.y - 68), 30, Color(1, 1, 1, 0.75), true)
 
 func para_tela(p: Vector2, tela: Vector2) -> Vector2:
 	var tremor := Vector2.ZERO
 	if tremer_t > 0.0:
 		tremor = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * tremer_t * 22.0
-	return p - camera + tela / 2.0 + tremor
+	return (p - camera) * zoom_atual() + tela / 2.0 + tremor
 
 func desenhar_mundo(tela: Vector2) -> void:
+	escala_mundo = zoom_atual()
 	var w := float(area_dados.get("w", 44)) * T
 	var h := float(area_dados.get("h", 30)) * T
 	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.1, 0.12, 0.2) if plano_cinzas else Color(0.16, 0.3, 0.16))
@@ -1825,10 +2037,10 @@ func desenhar_mundo(tela: Vector2) -> void:
 			"obj":
 				var o = item.d
 				var base := para_tela(o.pos, tela)
-				if base.x > -420 and base.x < tela.x + 420 and base.y > -420 and base.y < tela.y + 200:
+				if base.x > -700 and base.x < tela.x + 700 and base.y > -700 and base.y < tela.y + 300:
 					if o.coll.size.x > 0:
-						sombra(base, o.coll.size.x * 0.9)
-					desenhar_sprite("res://assets/" + o.tex, base, o.h, tint_mundo())
+						sombra(base, o.coll.size.x * 0.72)
+					desenhar_sprite("res://assets/" + o.tex, base, o.h, Color(tint_mundo().r * o.get("cor", Color.WHITE).r, tint_mundo().g * o.get("cor", Color.WHITE).g, tint_mundo().b * o.get("cor", Color.WHITE).b))
 			"bau":
 				var b = item.d
 				var base := para_tela(b.pos, tela)
@@ -1840,7 +2052,7 @@ func desenhar_mundo(tela: Vector2) -> void:
 						textura = "itens/bau-real-aberto-tesouro.png"
 				desenhar_sprite("res://assets/" + textura, base, 96, tint_mundo())
 				if b.aberto and b.anim < 1.0:
-					draw_circle(base + Vector2(0, -90), 30.0 * b.anim + 10.0, Color(1, 0.9, 0.5, 0.35))
+					draw_circle(base + Vector2(0, -90 * escala_mundo), (30.0 * b.anim + 10.0) * escala_mundo, Color(1, 0.9, 0.5, 0.35))
 			"porta":
 				var p = item.d
 				if not p.aberta:
@@ -1857,8 +2069,8 @@ func desenhar_mundo(tela: Vector2) -> void:
 			"inimigo": desenhar_inimigo(item.d, tela)
 			"coletavel":
 				var c = item.d
-				var base := para_tela(c.pos, tela) + Vector2(0, -14 + sin(tempo * 6.0 + c.pos.x) * 5.0)
-				var textura: String = {"moeda": "itens/moeda-ouro.png", "gema": "itens/gema-verde.png", "coracao": "itens/coracao.png"}[c.tipo]
+				var base := para_tela(c.pos, tela) + Vector2(0, (-14 + sin(tempo * 6.0 + c.pos.x) * 5.0) * escala_mundo)
+				var textura: String = {"moeda": "itens/moeda-ouro.png", "gema": "itens/gema-cinzas.png", "coracao": "itens/coracao.png"}[c.tipo]
 				desenhar_sprite("res://assets/" + textura, base, 44)
 			"chefe": desenhar_chefe(tela)
 			"jogador": desenhar_jogador(tela)
@@ -1866,17 +2078,17 @@ func desenhar_mundo(tela: Vector2) -> void:
 	for p in projeteis:
 		var pp := para_tela(p.pos, tela)
 		if p.tipo == "flecha":
-			draw_set_transform(pp, p.vel.angle(), Vector2.ONE)
+			draw_set_transform(pp, p.vel.angle(), Vector2.ONE * escala_mundo)
 			draw_texture_rect(tex("res://assets/itens/flecha.png"), Rect2(-34, -9, 68, 18), false)
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 		elif p.tipo == "pedra":
-			desenhar_sprite("res://assets/itens/pedra-projetil.png", pp + Vector2(0, 22), 46)
+			desenhar_sprite("res://assets/itens/pedra-projetil.png", pp + Vector2(0, 22 * escala_mundo), 46)
 		else:
-			draw_circle(pp, 15, Color(0.8, 0.6, 1.0, 0.85))
-			draw_circle(pp, 8, Color(1, 0.95, 1, 0.95))
+			draw_circle(pp, 15 * escala_mundo, Color(0.8, 0.6, 1.0, 0.85))
+			draw_circle(pp, 8 * escala_mundo, Color(1, 0.95, 1, 0.95))
 	for p in particulas:
 		var pp := para_tela(p.pos, tela)
-		draw_circle(pp, p.tam, Color(p.cor, 1.0 - p.t / p.vida))
+		draw_circle(pp, p.tam * escala_mundo, Color(p.cor, 1.0 - p.t / p.vida))
 	if plano_cinzas:
 		draw_rect(Rect2(Vector2.ZERO, tela), Color(0.32, 0.26, 0.5, 0.16))
 		# nevoa
@@ -1890,6 +2102,7 @@ func desenhar_mundo(tela: Vector2) -> void:
 			var px := fmod(i * 197.0 + tempo * 14.0, tela.x)
 			var py := fmod(i * 131.0 + sin(tempo + i) * 24.0, tela.y)
 			draw_circle(Vector2(px, py), 3, Color(1, 0.95, 0.7, 0.5))
+	escala_mundo = 1.0
 
 func desenhar_chao(tela: Vector2, w: float, h: float) -> void:
 	var origem := para_tela(Vector2.ZERO, tela)
@@ -1897,7 +2110,7 @@ func desenhar_chao(tela: Vector2, w: float, h: float) -> void:
 	if chao in ["grama", "floresta"]:
 		var grama := tex("res://assets/cenario/grama.png")
 		var flores := tex("res://assets/cenario/grama-flores.png")
-		var passo := 256.0
+		var passo := 176.0 * escala_mundo
 		var x0 := int(floor(-origem.x / passo)) - 1
 		var y0 := int(floor(-origem.y / passo)) - 1
 		for ix in range(x0, x0 + int(tela.x / passo) + 3):
@@ -1905,32 +2118,53 @@ func desenhar_chao(tela: Vector2, w: float, h: float) -> void:
 				var rect := Rect2(origem + Vector2(ix, iy) * passo, Vector2(passo, passo))
 				if rect.position.x + passo < origem.x or rect.position.y + passo < origem.y:
 					continue
-				if rect.position.x > origem.x + w or rect.position.y > origem.y + h:
+				if rect.position.x > origem.x + w * escala_mundo or rect.position.y > origem.y + h * escala_mundo:
 					continue
-				var t := flores if (ix * 7 + iy * 13) % 5 == 0 else grama
-				draw_texture_rect(t, rect, false, tint_mundo())
+				var hash_tile := absi(ix * 73856093 ^ iy * 19349663) % 16
+				var t := flores if hash_tile % 4 == 0 else grama
+				var tom := 0.92 + float(hash_tile % 5) * 0.035
+				var cor_tile := Color(tint_mundo().r * tom, tint_mundo().g * tom, tint_mundo().b * tom)
+				if hash_tile % 2 == 0:
+					draw_set_transform(Vector2(rect.position.x * 2.0 + passo, 0), 0, Vector2(-1, 1))
+					draw_texture_rect(t, rect, false, cor_tile)
+					draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+				else:
+					draw_texture_rect(t, rect, false, cor_tile)
 		# caminhos de terra
 		var terra := tex("res://assets/cenario/terra.png")
 		var caminhos: Array = []
 		if area == "vila":
 			caminhos = [Rect2(20 * T, 10 * T, 4 * T, 20 * T), Rect2(6 * T, 15 * T, 32 * T, 3 * T),
 				Rect2(18 * T, 12 * T, 8 * T, 7 * T)]
-		else:
+		elif area == "floresta":
 			caminhos = [Rect2(20 * T, 2 * T, 4 * T, 30 * T)]
+		else:
+			caminhos = [Rect2(16 * T, 2 * T, 4 * T, 22 * T), Rect2(2 * T, 11 * T, 32 * T, 3 * T)]
 		for c in caminhos:
-			var r := Rect2(para_tela(c.position, tela), c.size)
-			draw_texture_rect(terra, r, true, Color(tint_mundo(), 0.88))
-		# rio da floresta
-		if area == "floresta":
+			var ladrilho := 150.0
+			var nx := int(ceil(c.size.x / ladrilho))
+			var ny := int(ceil(c.size.y / ladrilho))
+			for ix in nx:
+				for iy in ny:
+					var origem_l: Vector2 = c.position + Vector2(ix, iy) * ladrilho
+					var tam_l: Vector2 = Vector2(minf(ladrilho, c.position.x + c.size.x - origem_l.x), minf(ladrilho, c.position.y + c.size.y - origem_l.y))
+					var tom := 0.9 + float(absi(ix * 31 + iy * 57) % 4) * 0.05
+					draw_texture_rect(terra, Rect2(para_tela(origem_l, tela), tam_l * escala_mundo), false, Color(tom, tom, tom, 0.45))
+		# rios e lago
+		if not aguas.is_empty():
 			for a in aguas:
-				var r := Rect2(para_tela(a.position, tela), a.size)
+				var r := Rect2(para_tela(a.position, tela), a.size * escala_mundo)
 				var quadro := 1 + int(tempo * 3.0) % 3
 				if plano_cinzas:
 					draw_texture_rect(tex("res://assets/cenario/terra.png"), r, true, Color(0.55, 0.5, 0.62))
 				else:
 					draw_texture_rect(tex("res://assets/cenario/agua-%d.png" % quadro), r, true)
+				if area == "lago":
+					var ilha := Rect2(para_tela(Vector2(17.6 * T, 10.8 * T), tela), Vector2(3.8 * T, 4.4 * T) * escala_mundo)
+					draw_texture_rect(tex("res://assets/cenario/grama-flores.png"), ilha, false, tint_mundo())
+					draw_rect(ilha, Color(0.76, 0.66, 0.42, 0.8), false, 5.0)
 				# ponte
-				var ponte := Rect2(para_tela(Vector2(20 * T, 15.7 * T), tela), Vector2(4 * T, 2.6 * T))
+				var ponte := Rect2(para_tela(Vector2(20 * T, 15.7 * T), tela), Vector2(4 * T, 2.6 * T) * escala_mundo)
 				draw_texture_rect(tex("res://assets/cenario/terra.png"), ponte, true, Color(0.85, 0.7, 0.5))
 				for i in 6:
 					var y := ponte.position.y + i * ponte.size.y / 6.0
@@ -1939,22 +2173,22 @@ func desenhar_chao(tela: Vector2, w: float, h: float) -> void:
 		draw_texture_rect(tex("res://assets/cenario/parede-santuario.png"), Rect2(Vector2.ZERO, tela), true, Color(0.42, 0.4, 0.55))
 		var piso := tex("res://assets/cenario/piso-santuario.png")
 		var parede := tex("res://assets/cenario/parede-santuario.png")
-		draw_texture_rect(piso, Rect2(origem, Vector2(w, h)), true, tint_mundo())
-		draw_texture_rect(parede, Rect2(origem, Vector2(w, 2 * T)), true, tint_mundo())
-		draw_texture_rect(parede, Rect2(origem + Vector2(0, h - T), Vector2(w, T)), true, tint_mundo())
-		draw_texture_rect(parede, Rect2(origem, Vector2(T, h)), true, tint_mundo())
-		draw_texture_rect(parede, Rect2(origem + Vector2(w - T, 0), Vector2(T, h)), true, tint_mundo())
+		draw_texture_rect(piso, Rect2(origem, Vector2(w, h) * escala_mundo), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem, Vector2(w, 2 * T) * escala_mundo), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem + Vector2(0, (h - T) * escala_mundo), Vector2(w, T) * escala_mundo), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem, Vector2(T, h) * escala_mundo), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem + Vector2((w - T) * escala_mundo, 0), Vector2(T, h) * escala_mundo), true, tint_mundo())
 		# vaos das portas
 		for s in saidas:
-			var r := Rect2(para_tela(s.rect.position - Vector2(0, 30), tela), s.rect.size + Vector2(0, 60))
+			var r := Rect2(para_tela(s.rect.position - Vector2(0, 30), tela), (s.rect.size + Vector2(0, 60)) * escala_mundo)
 			draw_texture_rect(piso, r, true, Color(0.5, 0.45, 0.6) if plano_cinzas else Color(0.92, 0.88, 0.8))
 		# divisoria s5
 		if area == "s5":
-			var div := Rect2(para_tela(Vector2(14 * T, (5 if not plano_cinzas else 2) * T), tela), Vector2(T, 11 * T))
+			var div := Rect2(para_tela(Vector2(14 * T, (5 if not plano_cinzas else 2) * T), tela), Vector2(T, 11 * T) * escala_mundo)
 			draw_texture_rect(parede, div, true, tint_mundo())
 		# canal s3
 		if area == "s3":
-			var canal := Rect2(para_tela(Vector2(T, 8 * T), tela), Vector2(28 * T, 2 * T))
+			var canal := Rect2(para_tela(Vector2(T, 8 * T), tela), Vector2(28 * T, 2 * T) * escala_mundo)
 			if flags.get("drenado", false):
 				draw_texture_rect(tex("res://assets/cenario/terra.png"), canal, true, Color(0.6, 0.55, 0.5))
 			elif plano_cinzas:
@@ -1963,15 +2197,18 @@ func desenhar_chao(tela: Vector2, w: float, h: float) -> void:
 				var quadro := 1 + int(tempo * 3.0) % 3
 				draw_texture_rect(tex("res://assets/cenario/agua-%d.png" % quadro), canal, true)
 	else: # interior
-		draw_texture_rect(tex("res://assets/interiores/parede.png"), Rect2(Vector2.ZERO, tela), true, Color(0.5, 0.46, 0.55))
+		draw_rect(Rect2(Vector2.ZERO, tela), Color(0.16, 0.1, 0.07) if not plano_cinzas else Color(0.12, 0.1, 0.18))
 		var piso := tex("res://assets/interiores/piso-madeira.png")
 		var parede := tex("res://assets/interiores/parede.png")
-		draw_texture_rect(piso, Rect2(origem, Vector2(w, h)), true, tint_mundo())
-		draw_texture_rect(parede, Rect2(origem, Vector2(w, 2.4 * T)), true, tint_mundo())
+		draw_texture_rect(piso, Rect2(origem, Vector2(w, h) * escala_mundo), true, tint_mundo())
+		draw_texture_rect(parede, Rect2(origem, Vector2(w, 2.4 * T) * escala_mundo), true, tint_mundo())
+		draw_rect(Rect2(origem, Vector2(0.55 * T, h) * escala_mundo), Color(0.3, 0.2, 0.13, 0.95))
+		draw_rect(Rect2(origem + Vector2((w - 0.55 * T) * escala_mundo, 0), Vector2(0.55 * T, h) * escala_mundo), Color(0.3, 0.2, 0.13, 0.95))
+		draw_rect(Rect2(origem + Vector2(0, (h - 0.5 * T) * escala_mundo), Vector2(w, 0.5 * T) * escala_mundo), Color(0.3, 0.2, 0.13, 0.95))
 	# espinhos e interruptores
 	for e in espinhos:
 		if mundo_ok(e.mundo):
-			var r := Rect2(para_tela(e.rect.position, tela), e.rect.size)
+			var r := Rect2(para_tela(e.rect.position, tela), e.rect.size * escala_mundo)
 			draw_texture_rect(tex("res://assets/cenario/espinhos.png"), r, true, tint_mundo())
 	for sw in interruptores:
 		var base := para_tela(sw.pos + Vector2(0, 26), tela)
@@ -1985,7 +2222,7 @@ func desenhar_jogador(tela: Vector2) -> void:
 		cor = Color(1, 1, 1, 0.45)
 	if rolando_t >= 0.0:
 		var quadro := 1 + int(rolando_t / 0.38 * 4.0) % 4
-		desenhar_sprite("res://assets/personagens/heroi-rolar-%d.png" % quadro, base + Vector2(0, 6), 104, cor, rolar_dir.x < 0)
+		desenhar_sprite("res://assets/personagens/heroi-rolar-%d.png" % quadro, base + Vector2(0, 6 * escala_mundo), 104, cor, rolar_dir.x < 0)
 		return
 	if ataque_t >= 0.0:
 		var p := ataque_t / 0.34
@@ -1995,21 +2232,22 @@ func desenhar_jogador(tela: Vector2) -> void:
 			desenhar_sprite("res://assets/personagens/heroi-andar-costas-2.png", base, 118, cor)
 		else:
 			desenhar_sprite("res://assets/personagens/heroi-ataque-lamina-%d.png" % quadro, base, 126, cor, espelhar)
-		# arco de corte acompanhando a lamina
-		var corte := clampi(1 + int(p * 3.0), 1, 3)
-		var centro := base + ataque_dir * 74.0 + Vector2(0, -58)
-		draw_set_transform(centro, ataque_dir.angle() + PI / 2.0, Vector2.ONE)
-		draw_texture_rect(tex("res://assets/personagens/corte-%d.png" % corte), Rect2(-95, -95, 190, 190), false, Color(1, 1, 1, 0.9))
-		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		# arco de corte unico, varrendo na direcao do golpe
+		var centro := base + Vector2(0, -58 * escala_mundo)
+		var ang := ataque_dir.angle()
+		var varredura := lerpf(-1.15, 0.55, p)
+		var raio := 104.0 * escala_mundo
+		draw_arc(centro, raio, ang + varredura - 0.85, ang + varredura + 0.25, 28, Color(0.85, 0.93, 1.0, 0.95), 17.0 * escala_mundo)
+		draw_arc(centro, raio - 20.0 * escala_mundo, ang + varredura - 0.7, ang + varredura + 0.2, 24, Color(1, 1, 1, 0.85), 8.0 * escala_mundo)
 		return
 	if andando:
 		var quadro := 1 + int(anim_t) % 4
 		var nome_dir: String = {"frente": "frente", "costas": "costas", "direita": "lateral-direita", "esquerda": "lateral-esquerda"}[dir_nome]
 		var pulo := absf(sin(anim_t * PI)) * 3.0
-		desenhar_sprite("res://assets/personagens/heroi-andar-%s-%d.png" % [nome_dir, quadro], base - Vector2(0, pulo), 118, cor)
+		desenhar_sprite("res://assets/personagens/heroi-andar-%s-%d.png" % [nome_dir, quadro], base - Vector2(0, pulo * escala_mundo), 118, cor)
 	else:
 		var respiro := sin(tempo * 2.4) * 2.0
-		desenhar_sprite("res://assets/personagens/heroi-parado-%s.png" % dir_nome, base - Vector2(0, respiro), 118, cor)
+		desenhar_sprite("res://assets/personagens/heroi-parado-%s.png" % dir_nome, base - Vector2(0, respiro * escala_mundo), 118, cor)
 
 func desenhar_npc(n: Dictionary, tela: Vector2) -> void:
 	var base := para_tela(n.pos, tela)
@@ -2022,17 +2260,20 @@ func desenhar_npc(n: Dictionary, tela: Vector2) -> void:
 		elif n.dir.y < 0:
 			d = "costas"
 		var quadro := 1 + int(n.t * 7.0) % 4 if n.andando else 1
-		desenhar_sprite("res://assets/personagens/guarda-%s-%d.png" % [d, quadro], base - Vector2(0, respiro), 124, tint_mundo())
+		desenhar_sprite("res://assets/personagens/guarda-%s-%d.png" % [d, quadro], base - Vector2(0, respiro * escala_mundo), 124, tint_mundo())
 	else:
 		var total: int = {"npc-dono-loja-geral": 7, "npc-taverneiro": 7, "npc-ferreiro": 8, "npc-alquimista": 6}.get(n.prefixo, 4)
 		var quadro := 1 + int(n.t * 6.0) % total if n.andando else 1
-		desenhar_sprite("res://assets/npcs/%s-%d.png" % [n.prefixo, quadro], base - Vector2(0, respiro), 118, tint_mundo(), n.dir.x < -0.3)
+		desenhar_sprite("res://assets/npcs/%s-%d.png" % [n.prefixo, quadro], base - Vector2(0, respiro * escala_mundo), 118, tint_mundo(), n.dir.x < -0.3)
 	# balao de conversa
 	if pos.distance_to(n.pos) < 150.0 and estado == "jogo":
-		var bp := base + Vector2(0, -148 + sin(tempo * 4.0) * 4.0)
-		draw_circle(bp, 21, Color(1, 0.97, 0.88, 0.95))
-		draw_circle(bp, 21, Color(0.6, 0.45, 0.2), false, 3.0)
-		desenhar_texto("...", bp + Vector2(0, 8), 30, Color(0.35, 0.25, 0.12), true, false)
+		var bp := base + Vector2(0, (-150 + sin(tempo * 4.0) * 4.0) * escala_mundo)
+		var rb := 24.0 * escala_mundo
+		draw_circle(bp, rb, Color(1, 0.97, 0.88, 0.97))
+		draw_arc(bp, rb, 0, TAU, 32, Color(0.6, 0.45, 0.2), 3.0)
+		draw_colored_polygon(PackedVector2Array([bp + Vector2(-8, rb - 4) * escala_mundo, bp + Vector2(8, rb - 4) * escala_mundo, bp + Vector2(0, rb + 14.0 * escala_mundo)]), Color(1, 0.97, 0.88, 0.97))
+		for i in 3:
+			draw_circle(bp + Vector2((i - 1) * 13.0 * escala_mundo, 0), 4.2 * escala_mundo, Color(0.35, 0.25, 0.12))
 
 func desenhar_animal(a: Dictionary, tela: Vector2) -> void:
 	var base := para_tela(a.pos, tela)
@@ -2048,7 +2289,7 @@ func desenhar_animal(a: Dictionary, tela: Vector2) -> void:
 	else:
 		var prefixo := "cao" if a.tipo == "cao" else "galinha"
 		var pulo := absf(sin(a.t * 11.0)) * 7.0 if a.andando else sin(a.t * 3.0) * 1.5
-		desenhar_sprite("res://assets/animais/%s-%s.png" % [prefixo, d], base - Vector2(0, pulo), 64 if a.tipo == "cao" else 52, tint_mundo())
+		desenhar_sprite("res://assets/animais/%s-%s.png" % [prefixo, d], base - Vector2(0, pulo * escala_mundo), 64 if a.tipo == "cao" else 52, tint_mundo())
 
 func desenhar_inimigo(e: Dictionary, tela: Vector2) -> void:
 	var base := para_tela(e.pos, tela)
@@ -2064,9 +2305,9 @@ func desenhar_inimigo(e: Dictionary, tela: Vector2) -> void:
 	if e.tipo in ["geleia", "escaravelho"]: altura = 86.0
 	if e.tipo == "fogo": altura = 96.0
 	var flutua := sin(e.t * 4.0) * 8.0 if e.tipo in ["fogo", "aparicao", "gargula"] else 0.0
-	desenhar_sprite("res://assets/inimigos/%s-%d.png" % [prefixo, quadro], base - Vector2(0, flutua), altura, cor, e.dir.x < -0.2)
+	desenhar_sprite("res://assets/inimigos/%s-%d.png" % [prefixo, quadro], base - Vector2(0, flutua * escala_mundo), altura, cor, e.dir.x < -0.2)
 	if e.tipo == "tanque":
-		desenhar_barra(base + Vector2(-46, -168), 92, float(e.hp) / 18.0, Color(1, 0.45, 0.4))
+		desenhar_barra(base + Vector2(-46, -168) * escala_mundo, 92 * escala_mundo, float(e.hp) / 18.0, Color(1, 0.45, 0.4))
 
 func desenhar_chefe(tela: Vector2) -> void:
 	var base := para_tela(chefe.pos, tela)
@@ -2075,7 +2316,7 @@ func desenhar_chefe(tela: Vector2) -> void:
 	var quadro := 3 if chefe.estado == "golpe" else 1 + int(chefe.t * 5.0) % 2
 	desenhar_sprite("res://assets/inimigos/pedra-%d.png" % quadro, base, 250, cor, chefe.dir.x < -0.2)
 	if chefe.estado == "golpe":
-		draw_arc(base, 150, 0, TAU, 48, Color(1, 0.5, 0.4, 0.7), 6.0)
+		draw_arc(base, 150 * escala_mundo, 0, TAU, 48, Color(1, 0.5, 0.4, 0.7), 6.0 * escala_mundo)
 
 func desenhar_barra(p: Vector2, largura: float, fracao: float, cor: Color) -> void:
 	draw_rect(Rect2(p, Vector2(largura, 13)), Color(0, 0, 0, 0.65))
@@ -2091,7 +2332,7 @@ func desenhar_hud(tela: Vector2) -> void:
 	# moedas, gemas, chaves
 	desenhar_sprite("res://assets/itens/moeda-ouro.png", Vector2(46, 118), 40)
 	desenhar_texto(str(moedas), Vector2(74, 116), 36)
-	desenhar_sprite("res://assets/itens/gema-verde.png", Vector2(150, 118), 40)
+	desenhar_sprite("res://assets/itens/gema-cinzas.png", Vector2(150, 118), 40)
 	desenhar_texto(str(gemas), Vector2(178, 116), 36)
 	if chaves > 0:
 		desenhar_sprite("res://assets/itens/chave.png", Vector2(248, 118), 42)
@@ -2111,29 +2352,41 @@ func desenhar_hud(tela: Vector2) -> void:
 	if tem_bussola:
 		var caixa2 := Rect2(tela.x - 128, 24, 96, 96)
 		var liberada := posicao_livre_no_outro_mundo(pos)
-		draw_rect(caixa2, Color(0.2, 0.35, 0.2, 0.85) if liberada else Color(0.45, 0.16, 0.16, 0.85))
-		draw_rect(caixa2, Color(0.6, 1, 0.6) if liberada else Color(1, 0.45, 0.4), false, 3.0)
+		draw_rect(caixa2, Color(0.3, 0.2, 0.45, 0.88) if liberada else Color(0.45, 0.16, 0.16, 0.85))
+		draw_rect(caixa2, Color(1, 0.82, 0.42) if liberada else Color(1, 0.45, 0.4), false, 3.0)
 		desenhar_sprite("res://assets/itens/bussola-rachada.png", caixa2.get_center() + Vector2(0, 38), 76,
 			Color.WHITE if liberada else Color(0.6, 0.55, 0.55))
 		desenhar_texto("CINZAS" if plano_cinzas else "LUZ", caixa2.get_center() + Vector2(0, 62), 26,
 			Color(0.85, 0.8, 1) if plano_cinzas else Color(1, 0.9, 0.6), true)
 	# objetivo
+	if objetivo == "":
+		objetivo = "Explore a vila e fale com os moradores" if not tem_bussola else "Siga para o Santuário da Terra ao sul"
 	if objetivo != "":
-		var larg := fonte.get_string_size(objetivo, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 44
-		var rect := Rect2(tela.x / 2.0 - larg / 2.0, 22, larg, 52)
-		draw_rect(rect, Color(0.06, 0.05, 0.13, 0.72))
-		draw_rect(rect, Color(1, 0.8, 0.4, 0.8), false, 2.0)
-		desenhar_texto(objetivo, Vector2(tela.x / 2.0, 58), 32, Color(1, 0.94, 0.78), true)
+		var texto_obj := objetivo.to_upper()
+		var larg := fonte.get_string_size(texto_obj, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x + 92
+		var rect := Rect2(tela.x / 2.0 - larg / 2.0, 20, larg, 54)
+		draw_rect(rect, Color(0.93, 0.84, 0.62, 0.95))
+		draw_rect(rect, Color(0.55, 0.38, 0.18), false, 3.0)
+		draw_rect(Rect2(rect.position + Vector2(5, 5), rect.size - Vector2(10, 10)), Color(0.72, 0.55, 0.3, 0.8), false, 2.0)
+		desenhar_sprite("res://assets/itens/bussola-rachada.png", Vector2(rect.position.x + 34, rect.position.y + 52), 46)
+		desenhar_texto(texto_obj, Vector2(tela.x / 2.0 + 18, 58), 30, Color(0.32, 0.2, 0.1), true, false)
 	# nome do lugar
 	if lugar_t > 0.0:
 		var a := clampf(lugar_t, 0.0, 1.0)
 		desenhar_texto(lugar_nome, Vector2(tela.x / 2.0, 150), 54, Color(1, 0.92, 0.68, a), true)
 	if aviso_t > 0.0:
 		var a := clampf(aviso_t, 0.0, 1.0)
-		desenhar_texto(aviso, Vector2(tela.x / 2.0, tela.y - 150), 40, Color(1, 0.95, 0.8, a), true)
-	# minimapa do santuario
+		var texto_aviso := aviso.to_upper()
+		var larg_a := fonte.get_string_size(texto_aviso, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x + 72
+		var rect_a := Rect2(tela.x / 2.0 - larg_a / 2.0, tela.y - 196, larg_a, 62)
+		draw_rect(rect_a, Color(0.15, 0.1, 0.24, 0.94 * a))
+		draw_rect(rect_a, Color(1, 0.82, 0.42, a), false, 3.0)
+		desenhar_texto(texto_aviso, Vector2(tela.x / 2.0, tela.y - 154), 36, Color(1, 0.95, 0.8, a), true)
+	# minimapas
 	if area.begins_with("s") and area.length() == 2:
 		desenhar_minimapa(tela)
+	elif area in ["vila", "floresta", "montanha", "palacio", "lago", "deserto", "ruinas"]:
+		desenhar_minimapa_mundo(tela)
 	# barra do chefe
 	if chefe_ativo:
 		desenhar_texto(chefe.nome, Vector2(tela.x / 2.0, tela.y - 96), 38, Color(1, 0.85, 0.75), true)
@@ -2165,6 +2418,21 @@ func desenhar_minimapa(tela: Vector2) -> void:
 		if sala == "s7":
 			desenhar_texto("X", p + Vector2(23, 34), 32, Color(1, 0.4, 0.4), true, false)
 
+func desenhar_minimapa_mundo(tela: Vector2) -> void:
+	var origem := Vector2(30, tela.y - 470)
+	var regioes := {"floresta": Vector2(0, 0), "montanha": Vector2(1, 0), "ruinas": Vector2(2, 0),
+		"vila": Vector2(0, 1), "palacio": Vector2(1, 1), "deserto": Vector2(0, 2), "lago": Vector2(2, 2)}
+	var rotulos := {"floresta": "FLO", "montanha": "MON", "ruinas": "RUI", "vila": "VILA",
+		"palacio": "PAL", "deserto": "DES", "lago": "LAGO"}
+	draw_rect(Rect2(origem - Vector2(10, 36), Vector2(3 * 64 + 20, 3 * 52 + 48)), Color(0.06, 0.05, 0.13, 0.72))
+	desenhar_texto("AETHEL - " + ("CINZAS" if plano_cinzas else "LUZ"), origem + Vector2(96, -10), 24, Color(0.85, 0.78, 1) if plano_cinzas else Color(1, 0.9, 0.65), true)
+	for regiao in regioes:
+		var p: Vector2 = origem + Vector2(regioes[regiao].x * 64.0, regioes[regiao].y * 52.0)
+		var atual: bool = regiao == area
+		draw_rect(Rect2(p, Vector2(58, 46)), Color(1, 0.8, 0.4, 0.95) if atual else Color(0.42, 0.34, 0.5, 0.9) if plano_cinzas else Color(0.3, 0.42, 0.3, 0.9))
+		draw_rect(Rect2(p, Vector2(58, 46)), Color(1, 0.9, 0.6), false, 2.0)
+		desenhar_texto(rotulos[regiao], p + Vector2(29, 30), 20, Color(0.2, 0.14, 0.08) if atual else Color(1, 0.95, 0.85), true, false)
+
 func desenhar_dialogo(tela: Vector2) -> void:
 	var rect := Rect2(tela.x * 0.12, tela.y - 300, tela.x * 0.76, 240)
 	draw_rect(rect, Color(0.07, 0.05, 0.15, 0.96))
@@ -2177,32 +2445,44 @@ func desenhar_dialogo(tela: Vector2) -> void:
 
 func desenhar_touch(tela: Vector2) -> void:
 	botoes_touch.clear()
-	# joystick dourado a esquerda
-	var base_joy := joy_base if joy_ativo else Vector2(190, tela.y - 200)
-	draw_circle(base_joy, 108, Color(0.1, 0.08, 0.2, 0.45))
-	draw_arc(base_joy, 108, 0, TAU, 48, Color(1, 0.8, 0.4, 0.85), 5.0)
-	draw_arc(base_joy, 78, 0, TAU, 48, Color(1, 0.8, 0.4, 0.35), 3.0)
-	var knob := base_joy + joy_vec * 62.0
-	draw_circle(knob, 52, Color(0.45, 0.32, 0.14, 0.9))
-	draw_arc(knob, 52, 0, TAU, 40, Color(1, 0.85, 0.5), 5.0)
-	desenhar_sprite("res://assets/itens/gema-verde.png", knob + Vector2(0, 26), 52)
-	# botoes dourados dele a direita
+	# joystick fixo de madeira e bronze (base unica, sem cristal, sem fantasma)
+	var base_joy := Vector2(176, tela.y - 176)
+	draw_circle(base_joy, 92, Color(0.23, 0.15, 0.09, 0.55))
+	draw_arc(base_joy, 92, 0, TAU, 56, Color(0.85, 0.62, 0.28, 0.9), 6.0)
+	draw_arc(base_joy, 74, 0, TAU, 56, Color(0.55, 0.38, 0.18, 0.65), 3.0)
+	for i in 4:
+		var ang := i * PI / 2.0
+		var ponta := base_joy + Vector2(cos(ang), sin(ang)) * 82.0
+		var perp := Vector2(-sin(ang), cos(ang)) * 9.0
+		draw_colored_polygon(PackedVector2Array([ponta, base_joy + Vector2(cos(ang), sin(ang)) * 64.0 + perp, base_joy + Vector2(cos(ang), sin(ang)) * 64.0 - perp]), Color(0.95, 0.78, 0.42, 0.8))
+	var knob := base_joy + joy_vec * 46.0
+	draw_circle(knob + Vector2(0, 5), 46, Color(0, 0, 0, 0.35))
+	draw_circle(knob, 46, Color(0.42, 0.27, 0.14, 0.96))
+	draw_arc(knob, 46, 0, TAU, 48, Color(0.95, 0.74, 0.38), 5.0)
+	draw_arc(knob, 33, 0, TAU, 40, Color(0.62, 0.44, 0.2, 0.9), 3.0)
+	for i in 4:
+		var ang := i * PI / 2.0 + PI / 4.0
+		draw_line(knob, knob + Vector2(cos(ang), sin(ang)) * 30.0, Color(0.85, 0.65, 0.32, 0.85), 4.0)
+	draw_circle(knob, 9, Color(0.95, 0.78, 0.42))
+	draw_circle(knob, 4, Color(0.5, 0.34, 0.16))
+	# botoes dourados dele a direita, todos do mesmo tamanho e alinhados
+	var tam := 138.0
 	var botoes := [
-		["atacar", "ui/btn-b-atacar.png", Vector2(tela.x - 150, tela.y - 190), 150],
-		["bussola", "ui/btn-a-bussola.png", Vector2(tela.x - 320, tela.y - 150), 140],
-		["rolar", "ui/btn-y-item.png", Vector2(tela.x - 170, tela.y - 370), 124],
-		["falar", "ui/btn-x-falar.png", Vector2(tela.x - 350, tela.y - 320), 124],
-		["pausa", "ui/btn-engrenagem.png", Vector2(tela.x - 84, 190), 104],
+		["atacar", "ui/btn-b-atacar.png", Vector2(tela.x - 150, tela.y - 196)],
+		["bussola", "ui/btn-a-bussola.png", Vector2(tela.x - 322, tela.y - 150)],
+		["rolar", "ui/btn-y-rolar.png", Vector2(tela.x - 196, tela.y - 368)],
+		["falar", "ui/btn-x-falar.png", Vector2(tela.x - 368, tela.y - 322)],
+		["pausa", "ui/btn-engrenagem.png", Vector2(tela.x - 84, 200)],
 	]
 	for b in botoes:
 		var centro: Vector2 = b[2]
-		var tam: float = b[3]
-		botoes_touch[b[0]] = Rect2(centro - Vector2(tam, tam) / 2.0, Vector2(tam, tam))
+		var t: float = 104.0 if b[0] == "pausa" else tam
+		botoes_touch[b[0]] = Rect2(centro - Vector2(t, t) / 2.0, Vector2(t, t))
 		var apertado := false
 		for id in toques:
 			if botoes_touch[b[0]].has_point(toques[id]):
 				apertado = true
-		desenhar_sprite("res://assets/" + b[1], centro + Vector2(0, tam / 2.0), tam,
+		desenhar_sprite("res://assets/" + b[1], centro + Vector2(0, t / 2.0), t,
 			Color(1.25, 1.25, 1.25) if apertado else Color.WHITE)
 
 # ---------------------------------------------------------------- testes
@@ -2223,6 +2503,10 @@ func rodar_teste() -> void:
 		await teste_playthrough()
 	elif teste_modo == "touch":
 		await teste_touch()
+	elif teste_modo == "limites":
+		await teste_limites()
+	elif teste_modo == "regioes":
+		await teste_regioes()
 	elif teste_modo == "save":
 		await teste_save()
 	print("=== RESULTADO: ", teste_ok, "/", teste_total, " ===")
@@ -2384,14 +2668,18 @@ func teste_touch() -> void:
 	usar_touch = true
 	queue_redraw()
 	await esperar(0.2)
-	# joystick: toque a esquerda e arrasto
-	toque_pressionado(Vector2(200, 800), 1)
+	# joystick: toque na base fixa e arrasto
+	var tela0 := get_viewport_rect().size
+	var base_joy_teste := Vector2(176, tela0.y - 176)
+	toque_pressionado(base_joy_teste, 1)
 	afirmar(joy_ativo, "joystick virtual ativado")
 	var ev := InputEventScreenDrag.new()
 	ev.index = 1
-	ev.position = Vector2(290, 800)
+	ev.position = base_joy_teste + Vector2(90, 0)
 	_input(ev)
 	afirmar(joy_vec.x > 0.5, "joystick arrastado para a direita")
+	toque_pressionado(base_joy_teste + Vector2(-60, -60), 9)
+	afirmar(joy_id == 1 and joy_base == base_joy_teste, "segundo dedo nao cria joystick fantasma")
 	pos = Vector2(22 * T, 20 * T)
 	var antes := pos
 	atualizar_jogo(0.5)
@@ -2411,6 +2699,36 @@ func teste_touch() -> void:
 	afirmar(estado == "pausa", "botao pausa abriu o menu")
 	toque_pressionado(rect_menu_item(1, tela).get_center(), 5)
 	afirmar(estado == "jogo" and existe_save(), "salvar pelo menu de pausa touch")
+
+func teste_limites() -> void:
+	novo_jogo()
+	estado = "jogo"
+	for destino in [Vector2(0, 9000), Vector2(0, -9000), Vector2(9000, 0), Vector2(-9000, 0)]:
+		pos = Vector2(22 * T, 17 * T)
+		pos = mover_entidade(pos, destino, 20.0)
+		var w := float(area_dados.w) * T
+		var h := float(area_dados.h) * T
+		afirmar(pos.x >= 0.0 and pos.x <= w and pos.y >= 0.0 and pos.y <= h, "nao atravessa limite do mapa " + str(destino))
+		camera = pos
+		var tela := get_viewport_rect().size
+		var na_tela := para_tela(pos, tela)
+		afirmar(na_tela.x > 0.0 and na_tela.x < tela.x and na_tela.y > 0.0 and na_tela.y < tela.y, "Lior enquadrado na borda " + str(destino))
+	entrar_area("floresta", Vector2(22 * T, 12 * T))
+	pos = mover_entidade(pos, Vector2(0, 9000), 20.0)
+	afirmar(pos.y <= float(area_dados.h) * T, "floresta: nao sai pelo sul sem bussola")
+
+func teste_regioes() -> void:
+	novo_jogo()
+	estado = "jogo"
+	for regiao in ["montanha", "palacio", "lago", "deserto", "ruinas", "floresta", "vila"]:
+		entrar_area(regiao, Vector2(18 * T, 13 * T))
+		afirmar(area == regiao and not saidas.is_empty(), "regiao exploravel: " + regiao)
+		for s in saidas:
+			pos = s.rect.get_center()
+			afirmar(s.rect.has_point(pos), "saida alcancavel " + regiao + " -> " + s.para)
+		pos = Vector2(18 * T, 13 * T)
+		pos = mover_entidade(pos, Vector2(0, 9000), 20.0)
+		afirmar(pos.y <= float(area_dados.h) * T, "limite sul fechado em " + regiao)
 
 func teste_save() -> void:
 	novo_jogo()
@@ -2468,6 +2786,18 @@ func preparar_shot() -> void:
 		"dialogo":
 			entrar_area("vila", Vector2(26 * T, 12.4 * T))
 			iniciar_dialogo("Bram", falas("bram"))
+		"pausa":
+			entrar_area("vila", Vector2(22 * T, 17 * T))
+			estado = "pausa"
+		"comojogar": estado = "comojogar"
+		"interior-oficina":
+			entrar_area("int-oficina", Vector2(12 * T, 11.4 * T))
+		"interior-loja":
+			entrar_area("int-loja", Vector2(12 * T, 11.4 * T))
+		"montanha", "palacio", "lago", "deserto", "ruinas":
+			entrar_area(shot_nome, Vector2(18 * T, 15 * T))
+		"campo":
+			entrar_area("vila", Vector2(10 * T, 24 * T))
 		"final":
 			estado = "final"
 			tempo_jogo = 1830
