@@ -5,14 +5,17 @@ extends Node2D
 # Action RPG lateral: vila hub, fases por atos, combo, HP/MP, habilidades,
 # poções, portal e a bússola trocando a fase entre Luz e Cinzas.
 
-const VERSAO := "0.9.0-beta"
+const VERSAO := "0.9.2-beta"
 const LANE_MAX := 250.0
 const PORTAL_LANE := 150.0 # lane da base do portal (profundidade)
 const PORTAL_RAIO_X := 218.0 # footprint solido do portal selado
 
 var fonte: Font
+var fonte_ui: Font # Vila de Aethel Pixel Bold (UI de madeira 0.9.1)
+var ui_press_i := -1
+var ui_press_t := 0.0
 var tex_cache := {}
-var estado := "titulo" # titulo menu intro comojogar ajustes vila fases jogo pausa resultado
+var estado := "vila" # 0.9.2: boot direto na vila-menu, sem toque para iniciar (titulo so arte da intro)
 var estado_antes_pausa := "vila"
 var tempo := 0.0
 var usar_touch := false
@@ -92,6 +95,7 @@ var mat_fundo_vila: ShaderMaterial
 var mat_fundo_fase: ShaderMaterial
 var camada_particulas_fundo: CanvasLayer
 var particulas_fundo: CPUParticles2D
+var petalas_vila: CPUParticles2D
 var particulas_tipo_atual := ""
 var vila_animada := false
 # 0.8.6-beta-teste: fundos animados pelo metodo do pacote do Fabricio
@@ -99,6 +103,7 @@ var vila_animada := false
 # luzes: [x, y, raio, forca, r, g, b, velocidade] em fracoes da imagem.
 const FUNDOS_BASE_SEM_NUVENS := ["fundo-montanha-luz", "fundo-lago-luz", "fundo-deserto-luz", "fundo-chefe"]
 const FUNDOS_ANIMADOS := {
+	"fundo-vila-nova": {"vel_nuvens": 7.0, "ondular_ceu": 0.5, "forca_vento": 2.2, "vel_agua": 95.0, "raios_sol": 0.25, "alpha_nuvens": 0.95, "particulas": "fumaca", "luzes": [[0.645, 0.436, 0.038, 0.38, 1, 0.52, 0.16, 9], [0.245, 0.441, 0.024, 0.26, 1, 0.72, 0.35, 7], [0.335, 0.441, 0.024, 0.26, 1, 0.72, 0.35, 8], [0.924, 0.452, 0.026, 0.28, 1, 0.72, 0.35, 6], [0.500, 0.630, 0.068, 0.16, 0.45, 0.75, 1, 2.5], [0.810, 0.165, 0.085, 0.13, 1, 0.90, 0.68, 1], [0.362, 0.252, 0.030, 0.20, 0.72, 0.42, 1, 3], [0.717, 0.460, 0.024, 0.22, 1, 0.78, 0.42, 5]]},
 	"fundo-vila": {"vel_nuvens": 13.0, "ondular_ceu": 1.1, "forca_vento": 2.1, "vel_agua": 75.0, "raios_sol": 0.30, "alpha_nuvens": 0.80, "particulas": "fumaca", "luzes": [[0.140, 0.470, 0.034, 0.20, 1, 0.65, 0.2, 7], [0.290, 0.500, 0.030, 0.20, 1, 0.65, 0.2, 8], [0.365, 0.325, 0.038, 0.24, 0.72, 0.42, 1, 3], [0.655, 0.475, 0.048, 0.34, 1, 0.55, 0.18, 9], [0.895, 0.475, 0.030, 0.20, 1, 0.65, 0.2, 7], [0.500, 0.680, 0.075, 0.15, 0.45, 0.75, 1, 2.5], [0.775, 0.215, 0.095, 0.10, 1, 0.90, 0.68, 1]]},
 	"fundo-floresta-luz": {"vel_nuvens": 0.0, "ondular_ceu": 2.5, "forca_vento": 3.0, "raios_sol": 1.0, "particulas": "polen", "luzes": [[0.286, 0.529, 0.045, 0.30, 1, 0.65, 0.2, 5], [0.492, 0.430, 0.045, 0.30, 1, 0.65, 0.2, 6], [0.731, 0.526, 0.045, 0.30, 1, 0.65, 0.2, 4.5], [0.824, 0.112, 0.085, 0.12, 1, 0.95, 0.7, 1.3]]},
 	"fundo-floresta-cinzas": {"vel_nuvens": 0.0, "ondular_ceu": 2.0, "forca_vento": 1.6, "estrelas": 1.0, "limite_estrelas": 0.32, "particulas": "vagalume_roxo", "luzes": [[0.286, 0.397, 0.055, 0.38, 1, 0.65, 0.2, 6], [0.492, 0.324, 0.052, 0.38, 1, 0.65, 0.2, 5], [0.734, 0.410, 0.055, 0.38, 1, 0.65, 0.2, 7], [0.822, 0.108, 0.080, 0.10, 0.85, 0.88, 1, 1], [0.130, 0.670, 0.042, 0.26, 0.70, 0.35, 1, 1.8], [0.420, 0.680, 0.042, 0.26, 0.70, 0.35, 1, 2.4], [0.620, 0.660, 0.042, 0.26, 0.70, 0.35, 1, 2.0], [0.780, 0.670, 0.042, 0.26, 0.70, 0.35, 1, 2.7], [0.920, 0.680, 0.042, 0.26, 0.70, 0.35, 1, 1.6]]},
@@ -271,6 +276,7 @@ func _notification(what: int) -> void:
 
 func _ready() -> void:
 	fonte = load("res://assets/fonte/Fonte_de_Aventura.ttf")
+	fonte_ui = load("res://assets/fonte/VilaDeAethel-Pixel-Bold.ttf")
 	randomize()
 	carregar_ajustes()
 	carregar_progresso()
@@ -294,7 +300,9 @@ func _ready() -> void:
 	elif tela_cheia:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	criar_camadas_shader()
-	tocar_musica("menu-tema")
+	# 0.9.2 (ordem do Fabricio): sem toque para iniciar - abre direto
+	# no menu da Vila, musica da vila tocando desde o boot
+	entrar_vila()
 	if teste_modo != "":
 		await get_tree().create_timer(0.3).timeout
 		rodar_teste()
@@ -414,6 +422,142 @@ func desenhar_texto_quebrado(texto: String, rect: Rect2, tamanho: int, cor: Colo
 	if linha != "":
 		desenhar_texto(linha, Vector2(rect.position.x + rect.size.x / 2.0, y), tamanho, cor)
 
+# ---------- UI de madeira da vila (0.9.1, material do Fabricio) ----------
+# 0.9.2: as minusculas da fonte Vila sao desenhadas altas como
+# maiusculas (p/q/g/j/y/l), gerando "Ande Para"/"joYstick" nos prints
+# do Fabricio. Decisao dele: TODO texto nesta fonte sai em MAIUSCULAS.
+# A regra mora aqui: desenhar_texto_ui/_quebrado sao as unicas funcoes
+# que usam fonte_ui, entao nenhuma tela escapa.
+func maiusculas_ui(texto: String) -> String:
+	return texto.to_upper()
+
+func largura_texto_ui(texto: String, tam: int) -> float:
+	var f := fonte_ui if fonte_ui != null else fonte
+	var palavras := maiusculas_ui(texto).split(" ", false)
+	if palavras.is_empty():
+		return 0.0
+	var larg := tam * 0.42 * float(palavras.size() - 1)
+	for p in palavras:
+		larg += f.get_string_size(p, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
+	return larg
+
+func desenhar_texto_ui(texto: String, centro: Vector2, tamanho: int, cor: Color, centrado := true, larg_max := 0.0) -> void:
+	# a fonte Vila de Aethel nao tem glifo de espaco (sairia circulo de
+	# nao-definido): desenha palavra por palavra com espaco manual
+	var f := fonte_ui if fonte_ui != null else fonte
+	var palavras := maiusculas_ui(texto).split(" ", false)
+	if palavras.is_empty():
+		return
+	var tam := tamanho
+	var larg_total := largura_texto_ui(texto, tam)
+	while larg_max > 0.0 and larg_total > larg_max and tam > 18:
+		tam -= 2
+		larg_total = largura_texto_ui(texto, tam)
+	var x := centro.x - larg_total / 2.0 if centrado else centro.x
+	var base := centro.y + (f.get_ascent(tam) - f.get_descent(tam)) / 2.0
+	for p in palavras:
+		draw_string(f, Vector2(x + 2, base + 2), p, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color(0.16, 0.08, 0.03, 0.75 * cor.a))
+		draw_string(f, Vector2(x, base), p, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, cor)
+		x += f.get_string_size(p, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x + tam * 0.42
+
+func desenhar_texto_ui_quebrado(texto: String, rect: Rect2, tamanho: int, cor: Color) -> void:
+	var palavras := maiusculas_ui(texto).split(" ")
+	var linhas: Array = []
+	var linha := ""
+	for palavra in palavras:
+		var teste := linha + (" " if linha != "" else "") + palavra
+		if largura_texto_ui(teste, tamanho) > rect.size.x and linha != "":
+			linhas.append(linha); linha = palavra
+		else:
+			linha = teste
+	if linha != "": linhas.append(linha)
+	var y := rect.position.y + tamanho * 0.62
+	for l in linhas:
+		desenhar_texto_ui(l, Vector2(rect.position.x + rect.size.x / 2.0, y), tamanho, cor, true, rect.size.x)
+		y += tamanho * 1.42
+
+# sombra/brilho com cantos arredondados: retangulo cheio atras de botao
+# arredondado vazava como placa escura nos cantos (print do VOLTAR)
+func desenhar_rect_arredondado(rect: Rect2, cor: Color, raio: float) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = cor
+	sb.set_corner_radius_all(int(raio))
+	draw_style_box(sb, rect)
+
+# 0.9.2 (print do Fabricio na tela de resultado): nada de sombra nem
+# placa translucida atras de botao - nem retangular, nem arredondada.
+# Selecionado se marca com contorno dourado colado no formato do botao
+# (sem preenchimento) + escala leve do proprio botao.
+func desenhar_contorno_arredondado(rect: Rect2, cor: Color, raio: float, largura := 4) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0, 0, 0, 0)
+	sb.set_border_width_all(largura)
+	sb.border_color = cor
+	sb.set_corner_radius_all(int(raio))
+	draw_style_box(sb, rect)
+
+func desenhar_ninepatch(caminho: String, rect: Rect2, mx: float, my: float, cor := Color.WHITE) -> void:
+	var t := tex(caminho)
+	if t == null:
+		draw_rect(rect, Color(0.32, 0.19, 0.1, 0.96))
+		return
+	var sw := float(t.get_width()); var sh := float(t.get_height())
+	var dx := minf(mx, rect.size.x * 0.32); var dy := minf(my, rect.size.y * 0.42)
+	var xs := [0.0, mx, sw - mx, sw]
+	var ys := [0.0, my, sh - my, sh]
+	var xd := [rect.position.x, rect.position.x + dx, rect.position.x + rect.size.x - dx, rect.position.x + rect.size.x]
+	var yd := [rect.position.y, rect.position.y + dy, rect.position.y + rect.size.y - dy, rect.position.y + rect.size.y]
+	for ix in 3:
+		for iy in 3:
+			draw_texture_rect_region(t, Rect2(xd[ix], yd[iy], xd[ix + 1] - xd[ix], yd[iy + 1] - yd[iy]),
+				Rect2(xs[ix], ys[iy], xs[ix + 1] - xs[ix], ys[iy + 1] - ys[iy]), cor)
+
+# Layout do botao generico: icone em slot proprio a esquerda e texto
+# comecando DEPOIS dele, conjunto icone+texto centrado no botao. Antes
+# o texto era centrado no botao inteiro e o icone caia sobre a primeira
+# letra dos itens longos ("Afiar"/"Reforcar" no Ferreiro).
+func layout_botao_vila(texto: String, r: Rect2, icone: String) -> Dictionary:
+	var tam := clampi(int(r.size.y * 0.58), 30, 48)
+	var ti := tex(icone) if icone != "" else null
+	if ti == null:
+		while largura_texto_ui(texto, tam) > r.size.x - 56.0 and tam > 20:
+			tam -= 2
+		return {"tam": tam, "icone_rect": Rect2(), "texto_centro_x": r.get_center().x,
+			"texto_larg": largura_texto_ui(texto, tam)}
+	var alt_i := r.size.y * 0.62
+	var larg_i := alt_i * float(ti.get_width()) / float(ti.get_height())
+	var gap := 18.0
+	var disponivel := r.size.x - 56.0 - larg_i - gap
+	while largura_texto_ui(texto, tam) > disponivel and tam > 20:
+		tam -= 2
+	var texto_larg := largura_texto_ui(texto, tam)
+	var x0 := r.get_center().x - (larg_i + gap + texto_larg) / 2.0
+	return {"tam": tam,
+		"icone_rect": Rect2(x0, r.position.y + (r.size.y - alt_i) / 2.0, larg_i, alt_i),
+		"texto_centro_x": x0 + larg_i + gap + texto_larg / 2.0,
+		"texto_larg": texto_larg}
+
+func desenhar_botao_vila(texto: String, rect: Rect2, selecionado: bool, habilitado := true, icone := "") -> void:
+	var r := rect
+	var press := ui_press_t > 0.0 and selecionado
+	if selecionado and not press:
+		r = Rect2(rect.position - Vector2(7, 4), rect.size + Vector2(14, 8))
+	if press:
+		r.position.y += 4.0
+	var textura := "res://assets/ui/vila-nova/btn-generico-press.png" if press else ("res://assets/ui/vila-nova/btn-generico-sel.png" if selecionado else "res://assets/ui/vila-nova/btn-generico.png")
+	var mod := Color.WHITE if habilitado else Color(0.52, 0.5, 0.54, 0.88)
+	desenhar_ninepatch(textura, r, 64.0, 36.0, mod)
+	if selecionado and not press:
+		desenhar_contorno_arredondado(r.grow(2.0), Color(1, 0.82, 0.38, 0.95), 28.0, 4)
+	var lay := layout_botao_vila(texto, r, icone)
+	if icone != "":
+		var ti := tex(icone)
+		if ti != null:
+			draw_texture_rect(ti, lay.icone_rect, false, mod)
+	var cor := Color(1, 0.96, 0.84) if habilitado else Color(0.66, 0.62, 0.62)
+	desenhar_texto_ui(texto, Vector2(lay.texto_centro_x, r.get_center().y), lay.tam, cor, true, lay.texto_larg + 4.0)
+
+
 func desenhar_sprite(caminho: String, base: Vector2, altura: float, cor := Color.WHITE, espelhar := false, escala_x := 1.0, rotacao := 0.0) -> void:
 	var t := tex(caminho)
 	if t == null:
@@ -462,22 +606,12 @@ func desenhar_fundo_titulo(tela: Vector2) -> void:
 	draw_texture_rect(t, Rect2((tela - tam) / 2.0, tam), false)
 	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.05, 0.04, 0.12, 0.22))
 
-# Placa de madeira com texto centrado. SEM nenhum icone (ordem do Fabrício).
+# Botao de madeira da UI nova (generico em branco + fonte dele).
 func desenhar_botao_menu(texto: String, rect: Rect2, selecionado: bool, habilitado := true) -> void:
-	var r := rect
-	if selecionado:
-		r = Rect2(rect.position - Vector2(12, 4), rect.size + Vector2(24, 8))
-		draw_rect(Rect2(r.position - Vector2(8, 8), r.size + Vector2(16, 16)), Color(1, 0.78, 0.35, 0.28))
-	draw_rect(Rect2(r.position + Vector2(6, 9), r.size), Color(0, 0, 0, 0.5))
-	var textura := "res://assets/ui/placa-menu-sel.png" if selecionado else "res://assets/ui/placa-menu.png"
-	var mod := Color.WHITE if habilitado else Color(0.55, 0.52, 0.55, 0.85)
-	draw_texture_rect(tex(textura), r, false, mod)
-	var cor := Color(1, 0.93, 0.72) if habilitado else Color(0.62, 0.58, 0.56)
-	desenhar_texto(texto.to_upper(), Vector2(r.position.x + r.size.x / 2.0, r.position.y + r.size.y / 2.0 + 16), 42, cor)
+	desenhar_botao_vila(texto, rect, selecionado, habilitado)
 
 func desenhar_painel(rect: Rect2, alpha := 0.96) -> void:
-	draw_rect(Rect2(rect.position + Vector2(10, 14), rect.size), Color(0, 0, 0, 0.45))
-	draw_texture_rect(tex("res://assets/ui/painel-menu.png"), rect, false, Color(1, 1, 1, alpha))
+	desenhar_ninepatch("res://assets/ui/vila-nova/painel-escuro.png", rect, 46.0, 42.0, Color(1, 1, 1, alpha))
 
 func rect_menu_item(i: int, tela: Vector2, total: int) -> Rect2:
 	var larg := 680.0
@@ -594,6 +728,32 @@ func _input(event: InputEvent) -> void:
 		if event.index == joy_id:
 			var base_joy := Vector2(210, get_viewport_rect().size.y - 210)
 			joy_vec = ((event.position - base_joy) / 95.0).limit_length(1.0)
+	elif event is InputEventMouseMotion and not usar_touch:
+		var tela_m := get_viewport_rect().size
+		var p_m: Vector2 = event.position
+		match estado:
+			"vila":
+				if confirmar_novo:
+					for i in 2:
+						if rect_confirmar_item(i, tela_m).has_point(p_m): confirmar_i = i
+				elif loja_aberta != "":
+					for i in 5:
+						if rect_loja_item(i, tela_m).has_point(p_m): loja_i = i
+				else:
+					for i in 7:
+						if rect_vila_item(i, tela_m).has_point(p_m): vila_i = i
+			"ajustes":
+				for i in 10:
+					if rect_ajuste_item(i, tela_m).has_point(p_m): ajustes_i = i
+			"fases":
+				for i in 18:
+					if rect_fase_card(i, tela_m).has_point(p_m): fases_i = i
+			"pausa":
+				for i in 4:
+					if rect_menu_item(i, tela_m, 4).has_point(p_m): pausa_i = i
+			"resultado":
+				for i in resultado_itens().size():
+					if rect_resultado_item(i, tela_m).has_point(p_m): resultado_i = i
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if not usar_touch:
 			toque_pressionado(event.position, 99)
@@ -642,9 +802,11 @@ func toque_pressionado(p: Vector2, indice: int) -> void:
 					if rect_loja_item(i, tela).grow(8).has_point(p):
 						loja_i = i; escolher_loja(); return
 				return
+			if rect_vila_engrenagem(tela).grow(8).has_point(p):
+				estado_antes_pausa = "vila"; ajustes_i = 0; estado = "ajustes"; sfx("clique"); return
 			for i in 7:
 				if rect_vila_item(i, tela).grow(10).has_point(p):
-					vila_i = i; escolher_vila(); return
+					vila_i = i; ui_press_i = i; ui_press_t = 0.16; escolher_vila(); return
 		"jogo":
 			if loja_aberta != "":
 				for i in 5:
@@ -721,10 +883,10 @@ func tecla_pressionada(event: InputEventKey) -> void:
 				elif k in [KEY_ENTER, KEY_SPACE, KEY_E]: escolher_loja()
 				elif k == KEY_ESCAPE: loja_aberta = ""
 				return
-			if k in [KEY_LEFT, KEY_A]: vila_i = (vila_i + 6) % 7
-			elif k in [KEY_RIGHT, KEY_D]: vila_i = (vila_i + 1) % 7
-			elif k in [KEY_UP, KEY_W]: vila_i = maxi(0, vila_i - 4)
-			elif k in [KEY_DOWN, KEY_S]: vila_i = mini(6, vila_i + 4)
+			if k in [KEY_LEFT, KEY_A]: vila_i = vila_i - 1 if vila_i not in [0, 4] else (3 if vila_i == 0 else 6)
+			elif k in [KEY_RIGHT, KEY_D]: vila_i = vila_i + 1 if vila_i not in [3, 6] else (0 if vila_i == 3 else 4)
+			elif k in [KEY_UP, KEY_W]: vila_i = vila_i - 4 if vila_i >= 4 else vila_i
+			elif k in [KEY_DOWN, KEY_S]: vila_i = mini(6, vila_i + 4) if vila_i < 4 else vila_i
 			elif k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_E]: escolher_vila()
 		"jogo":
 			if loja_aberta != "":
@@ -752,11 +914,13 @@ func botao_gamepad(b: int) -> void:
 			JOY_BUTTON_LEFT_SHOULDER: usar_pocao_vida()
 			JOY_BUTTON_RIGHT_SHOULDER: usar_corte()
 			JOY_BUTTON_START: abrir_pausa()
-	elif estado == "vila" and b in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
+	elif b in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
 		var mapa := {JOY_BUTTON_DPAD_LEFT: KEY_LEFT, JOY_BUTTON_DPAD_RIGHT: KEY_RIGHT, JOY_BUTTON_DPAD_UP: KEY_UP, JOY_BUTTON_DPAD_DOWN: KEY_DOWN}
 		tecla_pressionada(_tecla_fake(mapa[b]))
 	elif b in [JOY_BUTTON_A, JOY_BUTTON_START]:
 		tecla_pressionada(_tecla_fake(KEY_ENTER))
+	elif b == JOY_BUTTON_B and estado != "titulo":
+		tecla_pressionada(_tecla_fake(KEY_ESCAPE))
 
 func _tecla_fake(k: int) -> InputEventKey:
 	var e := InputEventKey.new()
@@ -771,7 +935,7 @@ func avancar_intro() -> void:
 		entrar_vila()
 
 func rect_ajuste_item(i: int, tela: Vector2) -> Rect2:
-	return Rect2(tela.x / 2.0 - 400, tela.y * 0.175 + i * 66.0, 800, 56)
+	return Rect2(tela.x / 2.0 - 430, tela.y * 0.19 + i * 72.0, 860, 62)
 
 func escolher_ajuste(d: int) -> void:
 	sfx("clique")
@@ -842,14 +1006,17 @@ func vila_itens() -> Array:
 	return ["Fases", "Novo Jogo", "Loja", "Ferreiro", "Ajustes", "Como Jogar", "Sair"]
 
 func rect_vila_item(i: int, tela: Vector2) -> Rect2:
-	# duas fileiras na parte de baixo: 4 + 3, sem cobrir a fonte inteira
-	var larg := minf(440.0, (tela.x - 200.0) / 4.0 - 18.0)
-	var alt := 84.0
+	# mockup dele: 4 botoes grandes embaixo + 3 menores, fonte visivel
+	var larg := minf(500.0, (tela.x - 180.0 - 54.0) / 4.0)
+	var alt := 100.0
 	if i < 4:
 		var total := 4.0 * larg + 3.0 * 18.0
-		return Rect2(tela.x / 2.0 - total / 2.0 + i * (larg + 18.0), tela.y - 204.0, larg, alt)
+		return Rect2(tela.x / 2.0 - total / 2.0 + i * (larg + 18.0), tela.y - 232.0, larg, alt)
 	var total2 := 3.0 * larg + 2.0 * 18.0
-	return Rect2(tela.x / 2.0 - total2 / 2.0 + (i - 4) * (larg + 18.0), tela.y - 106.0, larg, alt)
+	return Rect2(tela.x / 2.0 - total2 / 2.0 + (i - 4) * (larg + 18.0), tela.y - 122.0, larg, alt - 4.0)
+
+func rect_vila_engrenagem(tela: Vector2) -> Rect2:
+	return Rect2(tela.x - 118, 16, 94, 92)
 
 func tem_progresso() -> bool:
 	if fases_liberadas > 1 or nivel > 1:
@@ -912,7 +1079,7 @@ func itens_loja() -> Array:
 	]
 
 func rect_loja_item(i: int, tela: Vector2) -> Rect2:
-	return Rect2(tela.x / 2.0 - 420, tela.y * 0.3 + i * 84.0, 840, 72)
+	return Rect2(tela.x / 2.0 - 430, tela.y * 0.335 + i * 94.0, 860, 82)
 
 func escolher_loja() -> void:
 	var item: Dictionary = itens_loja()[loja_i]
@@ -1804,7 +1971,7 @@ func criar_camadas_shader() -> void:
 	camada_fundo_vila.layer = -2
 	add_child(camada_fundo_vila)
 	rect_fundo_vila = TextureRect.new()
-	rect_fundo_vila.texture = load("res://assets/ui/fundo-vila-hd.webp")
+	rect_fundo_vila.texture = load("res://assets/ui/vila-nova/fundo-vila-nova.webp")
 	rect_fundo_vila.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect_fundo_vila.stretch_mode = TextureRect.STRETCH_SCALE
 	rect_fundo_vila.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1853,6 +2020,19 @@ func criar_camadas_shader() -> void:
 	particulas_fundo.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 	particulas_fundo.local_coords = false
 	camada_particulas_fundo.add_child(particulas_fundo)
+	# petalas caindo da arvore florida da vila (leve, so no menu)
+	petalas_vila = CPUParticles2D.new()
+	petalas_vila.texture = load("res://assets/ui/fundos-animados/particula.png")
+	petalas_vila.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	petalas_vila.emission_rect_extents = Vector2(170, 100)
+	petalas_vila.local_coords = false
+	petalas_vila.amount = 24; petalas_vila.lifetime = 6.0; petalas_vila.preprocess = 6.0
+	petalas_vila.direction = Vector2(-0.45, 1); petalas_vila.spread = 38.0
+	petalas_vila.gravity = Vector2(-6, 20)
+	petalas_vila.initial_velocity_min = 10.0; petalas_vila.initial_velocity_max = 28.0
+	petalas_vila.scale_amount_min = 0.045; petalas_vila.scale_amount_max = 0.085
+	petalas_vila.color = Color(1.0, 0.62, 0.78, 0.85)
+	camada_particulas_fundo.add_child(petalas_vila)
 	# nevoa/estrelas (layer 1, sobre o cenario, alfa baixo) e pedras/
 	# arbustos de primeiro plano (layer 2, faixa de 96px na base, arte
 	# pintada com cor propria). Offset vem da camera.
@@ -1965,7 +2145,7 @@ func configurar_particulas_fundo(tipo: String, tela: Vector2) -> void:
 			p.color = Color(0.45, 0.9, 1.0, 0.75)
 		"fumaca":
 			p.amount = 26; p.lifetime = 5.5; p.preprocess = 5.5
-			p.position = Vector2(tela.x * 0.365, tela.y * 0.315)
+			p.position = Vector2(tela.x * 0.362, (tela.y - tela.x * 0.5175) * 0.55 + tela.x * 0.5175 * 0.258)
 			p.emission_rect_extents = Vector2(16, 8)
 			p.direction = Vector2(0.35, -1); p.spread = 18.0
 			p.initial_velocity_min = 24.0; p.initial_velocity_max = 44.0
@@ -1984,22 +2164,30 @@ func atualizar_camadas_shader() -> void:
 	camada_nevoa_fase.visible = na_fase
 	camada_frente_shader.visible = na_fase
 	camada_particulas_fundo.visible = na_vila or na_fase
+	if petalas_vila != null:
+		petalas_vila.visible = na_vila
+		petalas_vila.emitting = na_vila
 	var tela_geral := get_viewport_rect().size
 	if na_vila:
 		# vila animada: nuvens do por do sol passando, vento nas arvores,
 		# fonte descendo (mascara verde), luzes de janela/forja/fonte
-		var tex_vila := tex("res://assets/ui/fundo-vila-hd.webp")
+		var tex_vila := tex("res://assets/ui/vila-nova/fundo-vila-nova.webp")
 		if tex_vila != null:
 			var esc_v := maxf(tela_geral.x / float(tex_vila.get_width()),
 				tela_geral.y / float(tex_vila.get_height()))
 			var tam_v := Vector2(tex_vila.get_width(), tex_vila.get_height()) * esc_v
-			rect_fundo_vila.position = (tela_geral - tam_v) / 2.0
+			tam_v.y *= 0.92 # foco: moinho inteiro no topo, fonte acima dos botoes
+			rect_fundo_vila.position = Vector2((tela_geral.x - tam_v.x) / 2.0,
+				(tela_geral.y - tam_v.y) * 0.55)
 			rect_fundo_vila.size = tam_v
 			if not vila_animada:
 				vila_animada = true
-				aplicar_fundo_animado(mat_fundo_vila, "fundo-vila",
+				aplicar_fundo_animado(mat_fundo_vila, "fundo-vila-nova",
 					Vector2(tex_vila.get_width(), tex_vila.get_height()))
 		configurar_particulas_fundo("fumaca", tela_geral)
+		if petalas_vila != null:
+			petalas_vila.position = Vector2(tela_geral.x * 0.435,
+				(tela_geral.y - tela_geral.x * 0.5175) * 0.55 + tela_geral.x * 0.5175 * 0.37)
 	if na_fase:
 		var tela := get_viewport_rect().size
 		var nome := nome_fundo_atual()
@@ -2062,6 +2250,7 @@ func _process(delta: float) -> void:
 			aviso = aviso_fila.pop_front()
 			aviso_t = 2.4
 	if plano_aviso_t > 0.0: plano_aviso_t -= delta
+	if ui_press_t > 0.0: ui_press_t -= delta
 	if tremer_t > 0.0: tremer_t -= delta
 	if estado == "jogo" and not shot_congelado:
 		if hitstop_t > 0.0:
@@ -2824,7 +3013,6 @@ func desenhar_indicador_portal(tela: Vector2, sx: float, aberto: bool) -> void:
 	var yp := tela_y(PORTAL_LANE, tela) - 540.0
 	var pulso_i := 0.5 + 0.5 * sin(tempo * 5.2)
 	var rect_p := Rect2(rxp - larg_p / 2.0, yp, larg_p, 58)
-	draw_rect(Rect2(rect_p.position + Vector2(5, 7), rect_p.size), Color(0, 0, 0, 0.45))
 	draw_texture_rect(tex("res://assets/ui/placa-menu-sel.png" if aberto else "res://assets/ui/placa-menu.png"), rect_p, false)
 	draw_rect(rect_p, Color(1, 0.82, 0.42, 0.55 + 0.45 * pulso_i), false, 3.0)
 	desenhar_estrela_bussola(Vector2(rxp - larg_p / 2.0 + 36, yp + 29), 20.0 + pulso_i * 3.0, Color(1, 0.8, 0.4) if aberto else Color(0.62, 0.6, 0.7), Color(0.72, 0.45, 1) if plano_cinzas else Color(1, 0.62, 0.3))
@@ -3463,7 +3651,6 @@ func desenhar_hud_chefe(tela: Vector2) -> void:
 	if chefe.is_empty() or chefe.morto:
 		return
 	var r := rect_hud_chefe(tela)
-	draw_rect(Rect2(r.position + Vector2(4, 6), r.size), Color(0, 0, 0, 0.45))
 	draw_texture_rect(tex("res://assets/ui/placa-menu.png"), r, false, Color(1, 1, 1, 0.96))
 	draw_rect(r, Color(0.92, 0.7, 0.36, 0.95), false, 2.5)
 	desenhar_texto(str(chefe.nome).to_upper(), Vector2(r.get_center().x, r.position.y + 42), fonte_nome_chefe(tela), Color(1, 0.9, 0.78))
@@ -3503,7 +3690,6 @@ func desenhar_hud(tela: Vector2) -> void:
 			larg = fonte.get_string_size(objetivo, HORIZONTAL_ALIGNMENT_LEFT, -1, tam_obj).x + 68
 		var centro_obj := tela.x / 2.0 + 70.0
 		var r := Rect2(centro_obj - larg / 2.0, 58, larg, 54)
-		draw_rect(Rect2(r.position + Vector2(4, 6), r.size), Color(0, 0, 0, 0.42))
 		draw_texture_rect(tex("res://assets/ui/placa-menu.png"), r, false)
 		draw_rect(r, Color(0.92, 0.7, 0.36, 0.9), false, 2.5)
 		desenhar_texto(objetivo, Vector2(centro_obj, 95), tam_obj, Color(1, 0.95, 0.82))
@@ -3629,10 +3815,12 @@ func desenhar_touch(tela: Vector2) -> void:
 		var perp := Vector2(-dirv.y, dirv.x)
 		draw_colored_polygon(PackedVector2Array([p + dirv * 17, p - dirv * 10 + perp * 12, p - dirv * 10 - perp * 12]), Color(0.95, 0.78, 0.42, 0.92 * alpha_joy))
 	var knob := base_joy + joy_vec * 54.0
-	draw_circle(knob + Vector2(0, 5), 50, Color(0, 0, 0, 0.35 * alpha_joy))
 	draw_circle(knob, 50, Color(0.36, 0.24, 0.14, 0.97 * alpha_joy))
 	draw_arc(knob, 50, 0, TAU, 44, Color(0.94, 0.74, 0.4, alpha_joy), 6.0)
 	draw_circle(knob + Vector2(-14, -16), 13, Color(1, 0.9, 0.62, 0.55 * alpha_joy))
+	# 0.9.2: sem sombra/disco/placa atras de nenhum botao em fase
+	# (print do Fabricio: "essa sombra tem em todos botoes durante o
+	# jogo") - arte dele direta sobre o cenario, cantos transparentes.
 	# botoes do Fabricio (512x576: circulo centrado em y=256, selo abaixo);
 	# giro anterior e quadrado. Proporcao preservada, circulo no centro do toque.
 	for d in defs_botoes_touch(tela):
@@ -3643,7 +3831,6 @@ func desenhar_touch(tela: Vector2) -> void:
 		var frac_centro := 256.0 / 576.0 if textura.get_height() > textura.get_width() else 0.5
 		var rect := Rect2(centro.x - tam / 2.0, centro.y - alt * frac_centro, tam, alt)
 		var alpha_b := alpha_controle(Rect2(centro - Vector2(tam, tam) / 2.0, Vector2(tam, tam)), tela)
-		draw_circle(centro + Vector2(0, 6), tam * 0.52, Color(0, 0, 0, 0.3 * alpha_b))
 		var cor := Color(0.55, 0.52, 0.58, 0.88 * alpha_b) if d[5] > 0.0 else Color(1, 1, 1, 0.96 * alpha_b)
 		draw_texture_rect(textura, rect, false, cor)
 		if d[5] > 0.0:
@@ -3652,7 +3839,6 @@ func desenhar_touch(tela: Vector2) -> void:
 		# sem texto nos botoes (ordem do Fabricio): so icone + selo da letra
 	# pausa do Fabricio no canto superior direito, mesmo diametro visual
 	var rect_pausa := Rect2(tela.x - 128, 64, 104, 104)
-	draw_circle(rect_pausa.get_center() + Vector2(0, 4), 56, Color(0, 0, 0, 0.35))
 	draw_texture_rect(tex("res://assets/ui/btn-pausa-fabricio.png"), Rect2(rect_pausa.position.x, rect_pausa.position.y - 6.5, 104, 117), false, Color(1, 1, 1, 0.96))
 
 # ---------- telas ----------
@@ -3662,7 +3848,6 @@ func _draw() -> void:
 		"titulo":
 			desenhar_fundo_titulo(tela)
 			var pulso := 0.75 + 0.25 * sin(tempo * 3.0)
-			desenhar_texto("TOQUE PARA INICIAR", Vector2(tela.x / 2.0, tela.y * 0.84), 52, Color(1, 0.92, 0.65, pulso))
 			desenhar_texto("FSV Studio - Um jogo de Fabrício", Vector2(tela.x / 2.0, tela.y - 58), 30, Color(1, 1, 1, 0.85))
 			desenhar_texto(VERSAO, Vector2(tela.x - 120, tela.y - 58), 28, Color(1, 1, 1, 0.7))
 		"intro":
@@ -3723,35 +3908,65 @@ func desenhar_fundo_cover(caminho: String, tela: Vector2, escurecer := 0.0) -> v
 		draw_rect(Rect2(Vector2.ZERO, tela), Color(0.04, 0.03, 0.1, escurecer))
 
 func desenhar_vila(tela: Vector2) -> void:
-	# menu inicial = a vila: so a imagem de fundo dele, placas de madeira
-	# sem icone e HUD minimo. Nenhum personagem na vila. O fundo parado
-	# vem da CanvasLayer -2 (shader ambiente em -1); cover desenhado so
-	# como reserva se a camada nao existir.
+	# menu inicial = vila nova dele: fundo limpo animado (layer -2),
+	# placa de titulo, HUD com valores REAIS e botoes de madeira com
+	# icone. Sem trofeu/carta (sem tela real = nada de botao morto).
 	if camada_fundo_vila == null or not camada_fundo_vila.visible:
-		desenhar_fundo_cover("res://assets/ui/fundo-vila-hd.webp", tela)
-	desenhar_texto("VILA DE AETHEL", Vector2(tela.x / 2.0, 76), 60, Color(1, 0.95, 0.82))
-	# moedas/pocoes/NV: so icone e numero com sombra, sem placa preta
-	desenhar_sprite("res://assets/itens/moeda-ouro.png", Vector2(64, 72), 46)
-	desenhar_texto(str(moedas), Vector2(98, 68), 38, Color(1, 0.88, 0.5), false)
-	desenhar_sprite("res://assets/itens/pocao-vermelha-1.png", Vector2(238, 74), 50)
-	desenhar_texto("x" + str(pocoes_vida), Vector2(268, 70), 36, Color(1, 0.85, 0.8), false)
-	desenhar_sprite("res://assets/itens/pocao-roxa-1.png", Vector2(368, 74), 50)
-	desenhar_texto("x" + str(pocoes_mana), Vector2(398, 70), 36, Color(0.82, 0.85, 1), false)
-	desenhar_texto("Nv " + str(nivel), Vector2(tela.x - 110, 70), 40, Color(1, 0.92, 0.68))
-	desenhar_texto(VERSAO, Vector2(tela.x - 110, 112), 26, Color(1, 1, 1, 0.75))
-	var itens := vila_itens()
-	for i in itens.size():
-		desenhar_botao_menu(itens[i], rect_vila_item(i, tela), i == vila_i)
+		desenhar_fundo_cover("res://assets/ui/vila-nova/fundo-vila-nova.webp", tela)
+	var base := "res://assets/ui/vila-nova/"
+	# HUD esquerda: retrato do Lior + NV + EXP real
+	draw_texture_rect(tex(base + "retrato-lior.png"), Rect2(22, 14, 100, 102), false)
+	desenhar_ninepatch(base + "placa-nv.png", Rect2(130, 24, 168, 74), 34.0, 30.0)
+	desenhar_texto_ui("NV " + str(nivel), Vector2(214, 61), 40, Color(1, 0.96, 0.84))
+	var exp_frac := clampf(float(xp) / float(maxi(1, nivel * 120)), 0.0, 1.0)
+	draw_rect(Rect2(132, 106, 300, 24), Color(0.13, 0.09, 0.06, 0.92))
+	draw_rect(Rect2(135, 109, 294.0 * exp_frac, 18), Color(0.35, 0.9, 0.3))
+	draw_rect(Rect2(132, 106, 300, 24), Color(0.85, 0.62, 0.28), false, 3.0)
+	desenhar_texto_ui("EXP", Vector2(168, 118), 24, Color(1, 0.98, 0.9))
+	# moedas e pocoes reais nas placas em branco dele
+	desenhar_ninepatch(base + "placa-moedas.png", Rect2(306, 24, 216, 74), 34.0, 30.0)
+	draw_texture_rect(tex(base + "icone-moeda.png"), Rect2(322, 34, 54, 54), false)
+	desenhar_texto_ui(str(moedas), Vector2(438, 61), 40, Color(1, 0.92, 0.62), true, 120.0)
+	desenhar_ninepatch(base + "placa-pocoes.png", Rect2(530, 24, 292, 74), 34.0, 30.0)
+	draw_texture_rect(tex(base + "icone-pocao-vida.png"), Rect2(548, 32, 40, 58), false)
+	desenhar_texto_ui("x" + str(pocoes_vida), Vector2(626, 61), 36, Color(1, 0.9, 0.84), true, 76.0)
+	draw_texture_rect(tex(base + "icone-pocao-mana.png"), Rect2(676, 32, 40, 58), false)
+	desenhar_texto_ui("x" + str(pocoes_mana), Vector2(754, 61), 36, Color(0.88, 0.9, 1), true, 76.0)
+	# placa de titulo dele no topo, engrenagem real a direita
+	var larg_titulo := minf(660.0, tela.x * 0.30)
+	draw_texture_rect(tex(base + "placa-titulo.png"), Rect2(tela.x / 2.0 - larg_titulo / 2.0, 12, larg_titulo, larg_titulo * 230.0 / 1304.0), false)
+	var rg := rect_vila_engrenagem(tela)
+	if vila_i == 4 and loja_aberta == "" and not confirmar_novo:
+		desenhar_contorno_arredondado(rg.grow(3.0), Color(1, 0.82, 0.38, 0.95), 22.0, 4)
+	draw_texture_rect(tex(base + "icone-engrenagem.png"), rg, false)
+	desenhar_texto_ui(VERSAO, Vector2(tela.x - 112, 140), 24, Color(1, 1, 1, 0.85))
+	# botoes grandes dele com icone+rotulo assados; selecionado acende
+	var artes := ["btn-fases", "btn-novo-jogo", "btn-loja", "btn-ferreiro", "btn-ajustes", "btn-como-jogar", "btn-sair"]
+	for i in 7:
+		var r := rect_vila_item(i, tela)
+		var sel := i == vila_i and loja_aberta == "" and not confirmar_novo
+		if sel and ui_press_t <= 0.0:
+			r = Rect2(r.position - Vector2(8, 5), r.size + Vector2(16, 10))
+		if sel and ui_press_t > 0.0 and ui_press_i == i:
+			r.position.y += 5.0
+		var mod := Color(1.14, 1.06, 0.9) if sel and ui_press_t <= 0.0 else (Color(0.82, 0.76, 0.7) if sel else Color.WHITE)
+		draw_texture_rect(tex(base + artes[i] + ".png"), r, false, mod)
+		if sel and ui_press_t <= 0.0:
+			desenhar_contorno_arredondado(r.grow(2.0), Color(1, 0.82, 0.38, 0.95), 26.0, 4)
 	if aviso_t > 0.0:
-		desenhar_texto(aviso, Vector2(tela.x / 2.0, tela.y - 238.0), 36, Color(1, 0.92, 0.7))
+		var larg_av := minf(tela.x * 0.7, 90.0 + aviso.length() * 19.0)
+		var r_av := Rect2(tela.x / 2.0 - larg_av / 2.0, tela.y - 306.0, larg_av, 58)
+		desenhar_ninepatch(base + "btn-generico.png", r_av, 64.0, 36.0)
+		desenhar_texto_ui(aviso, r_av.get_center(), 34, Color(1, 0.95, 0.8), true, larg_av - 60.0)
 
 func desenhar_confirmar(tela: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.04, 0.03, 0.1, 0.62))
-	desenhar_painel(Rect2(tela.x / 2.0 - 620, tela.y * 0.3, 1240, tela.y * 0.42))
-	desenhar_texto("NOVO JOGO", Vector2(tela.x / 2.0, tela.y * 0.3 + 84), 56, Color(1, 0.9, 0.6))
-	desenhar_texto("Apagar o progresso salvo e começar de novo?", Vector2(tela.x / 2.0, tela.y * 0.3 + 160), 40, Color(1, 0.96, 0.88))
-	desenhar_botao_menu("Sim, apagar", rect_confirmar_item(0, tela), confirmar_i == 0)
-	desenhar_botao_menu("Não", rect_confirmar_item(1, tela), confirmar_i == 1)
+	var painel := Rect2(tela.x / 2.0 - 620, tela.y * 0.3, 1240, tela.y * 0.42)
+	desenhar_painel(painel)
+	desenhar_texto_ui("NOVO JOGO", Vector2(tela.x / 2.0, tela.y * 0.3 + 82), 58, Color(1, 0.92, 0.66))
+	desenhar_texto_ui_quebrado("Apagar o progresso salvo e começar de novo?", Rect2(painel.position.x + 90, tela.y * 0.3 + 128, painel.size.x - 180, 110), 42, Color(1, 0.97, 0.9))
+	desenhar_botao_vila("Sim", rect_confirmar_item(0, tela), confirmar_i == 0, true, "res://assets/ui/vila-nova/icone-check.png")
+	desenhar_botao_vila("Não", rect_confirmar_item(1, tela), confirmar_i == 1, true, "res://assets/ui/vila-nova/icone-x.png")
 
 func desenhar_intro(tela: Vector2) -> void:
 	var textos := [
@@ -3774,30 +3989,42 @@ func desenhar_intro(tela: Vector2) -> void:
 	desenhar_texto("TOQUE OU ENTER PARA CONTINUAR - " + str(intro_i + 1) + "/3", Vector2(tela.x / 2.0, tela.y - 42), 32, Color(1, 0.95, 0.82))
 
 func desenhar_comojogar(tela: Vector2) -> void:
-	desenhar_fundo_cover("res://assets/ui/fundo-vila-hd.webp", tela, 0.45)
-	desenhar_painel(Rect2(tela.x * 0.15, tela.y * 0.09, tela.x * 0.7, tela.y * 0.82))
-	desenhar_texto("COMO JOGAR", Vector2(tela.x / 2.0, tela.y * 0.09 + 74), 58, Color(1, 0.9, 0.6))
+	desenhar_fundo_cover("res://assets/ui/vila-nova/fundo-vila-nova.webp", tela, 0.5)
+	var painel := Rect2(tela.x * 0.13, tela.y * 0.07, tela.x * 0.74, tela.y * 0.86)
+	desenhar_painel(painel)
+	desenhar_texto_ui("COMO JOGAR", Vector2(tela.x / 2.0, tela.y * 0.07 + 72), 58, Color(1, 0.92, 0.66))
 	var linhas := [
 		"Ande para os lados e um pouco para cima e para baixo na faixa do chão",
 		"PC: WASD ou setas andam - Z ataca em combo de 3 golpes",
 		"X Giro de Lâmina - V Fenda Cortante - C bússola troca Luz e Cinzas",
 		"Shift rola com invencibilidade - Q poção de vida - E poção de mana",
-		"Android: joystick à esquerda, botões dourados à direita",
+		"Android: joystick à esquerda - botões dourados à direita",
 		"Ajustes tem Sombra Suave ou Desligada para testar o chão",
-		"A vila é o menu: Fases, Novo Jogo, Loja, Ferreiro, Ajustes, Como Jogar e Sair",
-		"Gamepad: analógico anda, A ataca, X giro, Y bússola, B rola",
+		"A vila é o menu: Fases - Novo Jogo - Loja - Ferreiro - Ajustes - Como Jogar e Sair",
+		"Gamepad: analógico anda - A ataca - X giro - Y bússola - B rola - nos menus direcional e A/B",
 		"Inimigos só existem no plano deles. Troque de plano para alcançá-los.",
-		"Derrote as ondas e entre no portal no fim da fase. Inimigos e o portal dao as recompensas.",
-		"Cidade das Fendas: flecha azul desacelera, pulso do Guardião inverte o movimento (3s)",
+		"Derrote as ondas e entre no portal no fim da fase. Inimigos e o portal dão as recompensas.",
+		"Cidade das Fendas: flecha azul desacelera - pulso do Guardião inverte o movimento (3s)",
 	]
+	# maiusculas sao mais largas: um tamanho comum p/ todas as linhas,
+	# o maior que faz a linha mais longa caber no painel
+	var tam_linhas := 36
+	while tam_linhas > 24:
+		var cabe := true
+		for l in linhas:
+			if largura_texto_ui(l, tam_linhas) > painel.size.x - 130.0:
+				cabe = false
+		if cabe:
+			break
+		tam_linhas -= 2
 	for i in linhas.size():
-		desenhar_texto(linhas[i], Vector2(tela.x / 2.0, tela.y * 0.09 + 156 + i * 64), 35, Color(1, 0.96, 0.86))
-	desenhar_texto("Toque para voltar", Vector2(tela.x / 2.0, tela.y * 0.91 - 30), 30, Color(1, 1, 1, 0.8))
+		desenhar_texto_ui(linhas[i], Vector2(tela.x / 2.0, tela.y * 0.07 + 152 + i * 62), tam_linhas, Color(1, 0.97, 0.9), true, painel.size.x - 130.0)
+	desenhar_botao_vila("Voltar", Rect2(tela.x / 2.0 - 220, tela.y * 0.93 - 84, 440, 72), true)
 
 func desenhar_ajustes(tela: Vector2) -> void:
-	desenhar_fundo_cover("res://assets/ui/fundo-vila-hd.webp", tela, 0.45)
-	desenhar_painel(Rect2(tela.x / 2.0 - 470, tela.y * 0.1, 940, tela.y * 0.84))
-	desenhar_texto("AJUSTES", Vector2(tela.x / 2.0, tela.y * 0.1 + 70), 56, Color(1, 0.9, 0.6))
+	desenhar_fundo_cover("res://assets/ui/vila-nova/fundo-vila-nova.webp", tela, 0.5)
+	desenhar_painel(Rect2(tela.x / 2.0 - 500, tela.y * 0.08, 1000, tela.y * 0.88))
+	desenhar_texto_ui("AJUSTES", Vector2(tela.x / 2.0, tela.y * 0.08 + 68), 58, Color(1, 0.92, 0.66))
 	var nomes := {"atacar": "Atacar", "habilidade": "Habilidade", "fenda": "Bússola", "rolar": "Rolar", "pausa": "Pausa"}
 	var itens := ["Música: " + str(int(vol_musica * 100)), "Efeitos: " + str(int(vol_sfx * 100)),
 		"Tela cheia: " + ("Sim" if tela_cheia else "Não"),
@@ -3808,7 +4035,7 @@ func desenhar_ajustes(tela: Vector2) -> void:
 	itens.append("Voltar")
 	for i in itens.size():
 		desenhar_botao_menu(itens[i], rect_ajuste_item(i, tela), i == ajustes_i)
-	desenhar_texto("Esquerda e direita ajustam o volume", Vector2(tela.x / 2.0, tela.y - 44), 30, Color(1, 1, 1, 0.85))
+	desenhar_texto_ui("Esquerda e direita ajustam o volume", Vector2(tela.x / 2.0, tela.y * 0.925), 30, Color(1, 1, 1, 0.9))
 
 func desenhar_estrela(centro: Vector2, raio: float, cheia: bool) -> void:
 	var pts := PackedVector2Array()
@@ -3821,11 +4048,11 @@ func desenhar_estrela(centro: Vector2, raio: float, cheia: bool) -> void:
 	draw_polyline(pts, Color(0.55, 0.38, 0.16), 3.0)
 
 func desenhar_fases(tela: Vector2) -> void:
-	desenhar_fundo_cover("res://assets/ui/fundo-ruinas-luz-hd.webp", tela, 0.58)
-	desenhar_texto("ESCOLHA A FASE", Vector2(tela.x / 2.0, tela.y * 0.105), 62, Color(1, 0.9, 0.6))
+	desenhar_fundo_cover("res://assets/ui/vila-nova/fundo-vila-nova.webp", tela, 0.62)
+	desenhar_texto_ui("ESCOLHA A FASE", Vector2(tela.x / 2.0, tela.y * 0.105), 62, Color(1, 0.9, 0.6))
 	# dica so da plataforma atual (nada de "Esc" no Android)
 	var dica := "Toque numa fase para jogar" if (usar_touch or OS.has_feature("android") or OS.has_feature("ios")) else "Setas ou WASD para escolher - Enter joga - Esc volta à vila"
-	desenhar_texto(dica, Vector2(tela.x / 2.0, tela.y * 0.105 + 52), 31, Color(1, 0.96, 0.86))
+	desenhar_texto_ui(dica, Vector2(tela.x / 2.0, tela.y * 0.105 + 52), 31, Color(1, 0.96, 0.86))
 	desenhar_botao_menu("Voltar", rect_fases_voltar(tela), false)
 	var atos := ["ATO 1\nFloresta dos Sinos", "ATO 2\nMontanha do Norte", "ATO 3\nRuínas do Véu", "ATO 4\nLago e Deserto", "ATO 5\nPalácio de Aethel", "ATO 6\nCidade das Fendas"]
 	var curtos := ["1-1 Clareira", "1-2 Trilha", "1-3 Vigília", "2-1 Torre", "2-2 Cachoeira", "2-3 Gárgula", "3-1 Pátio", "3-2 Escadaria", "3-3 Soldado", "4-1 Lago", "4-2 Deserto", "4-3 Malakhor", "5-1 Salão", "5-2 Vitrais", "5-3 Rurik", "6-1 Ruínas", "6-2 Torres", "6-3 Relógio"]
@@ -3834,8 +4061,8 @@ func desenhar_fases(tela: Vector2) -> void:
 		var cx := r0.position.x + r0.size.x / 2.0
 		var ato_aberto := col == 0 or fases_liberadas > col * 3
 		var linhas_ato: PackedStringArray = atos[col].split("\n")
-		desenhar_texto(linhas_ato[0], Vector2(cx, tela.y * 0.195), 32, Color(1, 0.9, 0.6) if ato_aberto else Color(0.66, 0.62, 0.7))
-		desenhar_texto(linhas_ato[1].to_upper(), Vector2(cx, tela.y * 0.195 + 38), 21, Color(1, 0.95, 0.8) if ato_aberto else Color(0.6, 0.57, 0.66))
+		desenhar_texto_ui(linhas_ato[0], Vector2(cx, tela.y * 0.195), 32, Color(1, 0.9, 0.6) if ato_aberto else Color(0.66, 0.62, 0.7))
+		desenhar_texto_ui(linhas_ato[1].to_upper(), Vector2(cx, tela.y * 0.195 + 38), 21, Color(1, 0.95, 0.8) if ato_aberto else Color(0.6, 0.57, 0.66))
 	var prox_card := proxima_fase_jogavel()
 	for i in 18:
 		var r := rect_fase_card(i, tela)
@@ -3844,51 +4071,57 @@ func desenhar_fases(tela: Vector2) -> void:
 			# brilho pulsante + selo: a seguinte da sequencia salta aos olhos
 			# (a sequencia desce a coluna do ato; sem isso ele tocou a 2-1)
 			var pulso_card := 0.5 + 0.5 * sin(tempo * 4.2)
-			draw_rect(Rect2(r.position - Vector2(13, 13), r.size + Vector2(26, 26)), Color(1, 0.8, 0.35, 0.16 + 0.22 * pulso_card))
-			draw_rect(Rect2(r.position - Vector2(7, 7), r.size + Vector2(14, 14)), Color(1, 0.85, 0.4, 0.55 + 0.4 * pulso_card), false, 5.0)
+			desenhar_contorno_arredondado(Rect2(r.position - Vector2(7, 7), r.size + Vector2(14, 14)), Color(1, 0.85, 0.4, 0.55 + 0.4 * pulso_card), 28.0, 5)
 		if i == fases_i:
-			draw_rect(Rect2(r.position - Vector2(9, 9), r.size + Vector2(18, 18)), Color(1, 0.78, 0.35, 0.32))
+			desenhar_contorno_arredondado(Rect2(r.position - Vector2(5, 5), r.size + Vector2(10, 10)), Color(1, 0.82, 0.38, 0.9), 26.0, 4)
 		desenhar_painel(r, 0.97 if liberada else 0.8)
 		var cx2 := r.position.x + r.size.x / 2.0
 		if true:
 			var partes: PackedStringArray = curtos[i].split(" ")
-			desenhar_texto(partes[0], Vector2(cx2, r.position.y + 56), 38, Color(1, 0.93, 0.72) if liberada else Color(0.68, 0.64, 0.7))
-			desenhar_texto(partes[1].to_upper(), Vector2(cx2, r.position.y + 100), 30, Color(1, 0.95, 0.82) if liberada else Color(0.62, 0.59, 0.68))
+			desenhar_texto_ui(partes[0], Vector2(cx2, r.position.y + 56), 38, Color(1, 0.93, 0.72) if liberada else Color(0.68, 0.64, 0.7))
+			desenhar_texto_ui(partes[1].to_upper(), Vector2(cx2, r.position.y + 100), 30, Color(1, 0.95, 0.82) if liberada else Color(0.62, 0.59, 0.68))
 			for st in 3:
 				desenhar_estrela(Vector2(cx2 + (st - 1) * 50.0, r.position.y + r.size.y - 44), 22, st < estrelas[i])
 			if i == prox_card:
 				var selo := Rect2(r.position.x + r.size.x / 2.0 - 85, r.position.y - 21, 170, 40)
 				draw_rect(selo, Color(0.55, 0.36, 0.1, 0.97))
 				draw_rect(selo, Color(1, 0.85, 0.4), false, 3.0)
-				desenhar_texto("PRÓXIMA", Vector2(r.position.x + r.size.x / 2.0, r.position.y + 7), 27, Color(1, 0.95, 0.78))
+				desenhar_texto_ui("PRÓXIMA", Vector2(r.position.x + r.size.x / 2.0, r.position.y + 7), 27, Color(1, 0.95, 0.78))
 			if not liberada:
 				var c := Vector2(r.position.x + r.size.x - 42, r.position.y + 48)
 				draw_arc(c + Vector2(0, -12), 20, PI, TAU, 24, Color(0.85, 0.82, 0.88), 7.0)
 				draw_rect(Rect2(c.x - 28, c.y - 12, 56, 46), Color(0.72, 0.68, 0.78))
 				draw_circle(c + Vector2(0, 9), 7, Color(0.2, 0.18, 0.26))
 	if aviso_t > 0.0:
-		desenhar_texto(aviso, Vector2(tela.x / 2.0, tela.y * 0.975), 35, Color(1, 0.9, 0.65))
+		desenhar_texto_ui(aviso, Vector2(tela.x / 2.0, tela.y * 0.975), 35, Color(1, 0.9, 0.65))
 
 func desenhar_pausa(tela: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.04, 0.03, 0.1, 0.68))
-	desenhar_texto("PAUSA", Vector2(tela.x / 2.0, tela.y * 0.5 - 4 * 43.0 - 56.0), 66, Color(1, 0.9, 0.6))
+	var painel := Rect2(tela.x / 2.0 - 460, tela.y * 0.5 - 290, 920, 580)
+	desenhar_painel(painel)
+	desenhar_texto_ui("PAUSA", Vector2(tela.x / 2.0, painel.position.y + 86), 64, Color(1, 0.92, 0.66))
 	var itens := ["Continuar", "Controles", "Ajustes", "Salvar e sair"]
 	for i in itens.size():
 		desenhar_botao_menu(itens[i], rect_menu_item(i, tela, itens.size()), i == pausa_i)
 
 func desenhar_loja(tela: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.04, 0.03, 0.1, 0.55))
-	desenhar_painel(Rect2(tela.x / 2.0 - 500, tela.y * 0.16, 1000, tela.y * 0.72))
+	var painel := Rect2(tela.x / 2.0 - 540, tela.y * 0.13, 1080, tela.y * 0.78)
+	desenhar_painel(painel)
 	var titulo := "FERREIRO" if loja_aberta == "ferreiro" else "LOJA DE POÇÕES"
-	desenhar_texto(titulo, Vector2(tela.x / 2.0, tela.y * 0.16 + 72), 52, Color(1, 0.9, 0.6))
-	desenhar_sprite("res://assets/itens/moeda-ouro.png", Vector2(tela.x / 2.0 - 90, tela.y * 0.16 + 128), 44)
-	desenhar_texto(str(moedas) + " moedas", Vector2(tela.x / 2.0 + 36, tela.y * 0.16 + 124), 36, Color(1, 0.88, 0.5))
+	desenhar_texto_ui(titulo, Vector2(tela.x / 2.0, tela.y * 0.13 + 74), 56, Color(1, 0.92, 0.66))
+	var base := "res://assets/ui/vila-nova/"
+	desenhar_ninepatch(base + "placa-moedas.png", Rect2(tela.x / 2.0 - 150, tela.y * 0.13 + 104, 300, 68), 34.0, 30.0)
+	draw_texture_rect(tex(base + "icone-moeda.png"), Rect2(tela.x / 2.0 - 132, tela.y * 0.13 + 112, 52, 52), false)
+	desenhar_texto_ui(str(moedas), Vector2(tela.x / 2.0 + 42, tela.y * 0.13 + 138), 40, Color(1, 0.92, 0.62), true, 170.0)
+	var icones := {"vida": "icone-pocao-vida", "vida3": "icone-pocao-vida", "mana": "icone-pocao-mana", "mana3": "icone-pocao-mana", "ataque": "icone-check", "armadura": "icone-check", "sair": "icone-x"}
 	var itens := itens_loja()
 	for i in itens.size():
 		var texto: String = itens[i].nome + ((" - " + str(itens[i].preco)) if itens[i].preco > 0 else "")
-		desenhar_botao_menu(texto, rect_loja_item(i, tela), i == loja_i, itens[i].preco <= moedas or itens[i].preco == 0)
+		var icone: String = base + str(icones.get(itens[i].id, "icone-check")) + ".png"
+		desenhar_botao_vila(texto, rect_loja_item(i, tela), i == loja_i, itens[i].preco <= moedas or itens[i].preco == 0, icone)
 	if aviso_t > 0.0:
-		desenhar_texto(aviso, Vector2(tela.x / 2.0, tela.y * 0.16 + 172), 34, Color(1, 0.92, 0.7))
+		desenhar_texto_ui(aviso, Vector2(tela.x / 2.0, tela.y * 0.855), 36, Color(1, 0.94, 0.74), true, painel.size.x - 120.0)
 
 func rect_resultado_item(i: int, tela: Vector2) -> Rect2:
 	if resultado_itens().size() == 3:
@@ -3896,18 +4129,18 @@ func rect_resultado_item(i: int, tela: Vector2) -> Rect2:
 	return Rect2(tela.x / 2.0 - 340, tela.y * 0.68 + i * 98.0, 680, 80)
 
 func desenhar_resultado(tela: Vector2) -> void:
-	desenhar_fundo_cover("res://assets/ui/fundo-vila-hd.webp", tela, 0.62)
+	desenhar_fundo_cover("res://assets/ui/vila-nova/fundo-vila-nova.webp", tela, 0.62)
 	var topo_res := tela.y * 0.075
 	desenhar_painel(Rect2(tela.x / 2.0 - 560, topo_res, 1120, tela.y * 0.525))
 	var vitoria: bool = resultado.get("vitoria", false)
 	var final: bool = resultado.get("final", false) and vitoria
-	desenhar_texto("O RELÓGIO DA CIDADE" if final else ("FASE COMPLETA" if vitoria else "LIOR CAIU"), Vector2(tela.x / 2.0, topo_res + 96), 78 if final else 84, Color(1, 0.9, 0.6) if vitoria else Color(1, 0.62, 0.55))
+	desenhar_texto_ui("O RELÓGIO DA CIDADE" if final else ("FASE COMPLETA" if vitoria else "LIOR CAIU"), Vector2(tela.x / 2.0, topo_res + 96), 78 if final else 84, Color(1, 0.9, 0.6) if vitoria else Color(1, 0.62, 0.55))
 	if final:
-		desenhar_texto_quebrado("Guardião ajoelha entre os ponteiros: Eldan passou por aqui — e deixou uma página do diário presa no relógio. Um sinal novo pisca numa torre distante.", Rect2(tela.x / 2.0 - 500, topo_res + 118, 1000, 110), 34, Color(1, 0.96, 0.86))
+		desenhar_texto_ui_quebrado("Guardião ajoelha entre os ponteiros: Eldan passou por aqui — e deixou uma página do diário presa no relógio. Um sinal novo pisca numa torre distante.", Rect2(tela.x / 2.0 - 500, topo_res + 118, 1000, 110), 34, Color(1, 0.96, 0.86))
 	elif vitoria and int(resultado.get("fase", -1)) == 14:
-		desenhar_texto("O TRONO VAZIO FICA PARA TRÁS. A BÚSSOLA APONTA PARA A CIDADE DAS FENDAS", Vector2(tela.x / 2.0, topo_res + 262), 28, Color(1, 0.93, 0.75))
+		desenhar_texto_ui("O TRONO VAZIO FICA PARA TRÁS. A BÚSSOLA APONTA PARA A CIDADE DAS FENDAS", Vector2(tela.x / 2.0, topo_res + 262), 28, Color(1, 0.93, 0.75), true, 1040.0)
 	elif vitoria and int(resultado.get("fase", -1)) == 11:
-		desenhar_texto("O VÉU SE FECHA... MAS O PALÁCIO DE AETHEL AINDA ESPERA", Vector2(tela.x / 2.0, topo_res + 262), 31, Color(1, 0.93, 0.75))
+		desenhar_texto_ui("O VÉU SE FECHA... MAS O PALÁCIO DE AETHEL AINDA ESPERA", Vector2(tela.x / 2.0, topo_res + 262), 31, Color(1, 0.93, 0.75), true, 1040.0)
 	if vitoria and not final:
 		for s in 3:
 			desenhar_estrela(Vector2(tela.x / 2.0 + (s - 1) * 150.0, topo_res + 196), 58, s < int(resultado.estrelas))
@@ -3918,16 +4151,16 @@ func desenhar_resultado(tela: Vector2) -> void:
 	var min_total := int(resultado.get("tempo", 0.0)) / 60
 	var seg := int(resultado.get("tempo", 0.0)) % 60
 	var y_stat := topo_res + (372.0 if final else 292.0)
-	desenhar_texto("Tempo: " + str(min_total) + " min " + str(seg) + " s", Vector2(tela.x / 2.0, y_stat), 44, Color.WHITE)
+	desenhar_texto_ui("Tempo: " + str(min_total) + " min " + str(seg) + " s", Vector2(tela.x / 2.0, y_stat), 44, Color.WHITE)
 	y_stat += 58.0
-	desenhar_texto("Moedas da fase: " + str(resultado.get("moedas", 0)), Vector2(tela.x / 2.0, y_stat), 44, Color(1, 0.9, 0.65))
+	desenhar_texto_ui("Moedas da fase: " + str(resultado.get("moedas", 0)), Vector2(tela.x / 2.0, y_stat), 44, Color(1, 0.9, 0.65))
 	y_stat += 58.0
 	if vitoria:
-		desenhar_texto("Bônus do portal: +" + str(resultado.get("bonus", 0)) + " moedas", Vector2(tela.x / 2.0, y_stat), 40, Color(1, 0.84, 0.5))
+		desenhar_texto_ui("Bônus do portal: +" + str(resultado.get("bonus", 0)) + " moedas", Vector2(tela.x / 2.0, y_stat), 40, Color(1, 0.84, 0.5))
 		y_stat += 58.0
-	desenhar_texto("Nível " + str(nivel), Vector2(tela.x / 2.0, y_stat), 44, Color(0.82, 0.95, 1))
+	desenhar_texto_ui("Nível " + str(nivel), Vector2(tela.x / 2.0, y_stat), 44, Color(0.82, 0.95, 1))
 	if not vitoria:
-		desenhar_texto("A vila espera por você. Poções e equipamento ajudam.", Vector2(tela.x / 2.0, y_stat + 58.0), 36, Color(1, 0.96, 0.88))
+		desenhar_texto_ui("A vila espera por você. Poções e equipamento ajudam.", Vector2(tela.x / 2.0, y_stat + 58.0), 36, Color(1, 0.96, 0.88))
 	var itens := resultado_itens()
 	for i in itens.size():
 		desenhar_botao_menu(itens[i], rect_resultado_item(i, tela), i == resultado_i, itens[i] != "Fases" or vitoria)
@@ -3953,9 +4186,8 @@ func rodar_teste() -> void:
 	var tela := get_viewport_rect().size
 	match teste_modo:
 		"ui":
-			estado = "titulo"
-			toque_pressionado(tela / 2.0, 1)
-			afirmar(estado == "vila", "titulo abre direto a vila-menu")
+			afirmar(estado == "vila", "boot abre direto na vila-menu, sem toque para iniciar")
+			afirmar(musica_atual == "vila" and musica_player.playing, "musica da vila tocando desde o boot")
 			afirmar(npcs.is_empty() and animais.is_empty(), "vila-menu sem NPCs, animais nem personagem")
 			afirmar(vila_itens().size() == 7, "vila-menu tem 7 placas")
 			toque_pressionado(rect_vila_item(5, tela).get_center(), 1)
@@ -4000,6 +4232,52 @@ func rodar_teste() -> void:
 			sair_pedido = false
 			toque_pressionado(rect_vila_item(6, tela).get_center(), 1)
 			afirmar(sair_pedido, "placa SAIR pede para fechar o jogo")
+			# UI nova 0.9.1: engrenagem real, fonte com acentos, HUD sem
+			# numero falso (valores vem do save), foco por gamepad
+			afirmar(fonte_ui != null and fonte_ui.has_char(0xC7) and fonte_ui.has_char(0xC3) and fonte_ui.has_char(0xC9), "fonte Vila de Aethel com Ç Ã É")
+			# 0.9.2: tudo na fonte Vila sai em maiusculas (minusculas dela
+			# sao altas e pareciam maiuscula solta no meio da palavra)
+			var amostras_ui := ["Ande para os lados na faixa do chão", "Poção de vida - 30", "Reforçar armadura (+20 HP máx) - 120", "x22", "Não", "Esquerda e direita ajustam o volume", "A vila espera por você. Poções e equipamento ajudam.", "ÁÉÍÓÚÂÊÔÃÕÇ áéíóúâêôãõç"]
+			var sem_minuscula := true
+			for a in amostras_ui:
+				if maiusculas_ui(a) != a.to_upper() or maiusculas_ui(a) != maiusculas_ui(a).to_upper():
+					sem_minuscula = false
+			afirmar(sem_minuscula and maiusculas_ui("Poção de vida - 30") == "POÇÃO DE VIDA - 30" and maiusculas_ui("x22") == "X22", "fonte Vila sempre em maiusculas, acentos e simbolos preservados")
+			# linha mais longa do Como Jogar cabe no painel em maiusculas
+			var painel_cj := Rect2(tela.x * 0.13, tela.y * 0.07, tela.x * 0.74, tela.y * 0.86)
+			var tam_cj := 36
+			while tam_cj > 24 and largura_texto_ui("A vila é o menu: Fases - Novo Jogo - Loja - Ferreiro - Ajustes - Como Jogar e Sair", tam_cj) > painel_cj.size.x - 130.0:
+				tam_cj -= 2
+			afirmar(largura_texto_ui("A vila é o menu: Fases - Novo Jogo - Loja - Ferreiro - Ajustes - Como Jogar e Sair", tam_cj) <= painel_cj.size.x - 130.0 and tam_cj >= 26, "Como Jogar em maiusculas cabe no painel (tam %d)" % tam_cj)
+			# icone do item nao sobrepoe a primeira letra (Ferreiro/Loja)
+			var sem_sobrepor := true
+			for txt_item in ["Afiar lâmina (+2 ataque) - 120", "Reforçar armadura (+20 HP máx) - 120", "Poção de vida - 30", "Poção de mana - 25", "Sair"]:
+				var lay_t := layout_botao_vila(txt_item, rect_loja_item(0, tela), "res://assets/ui/vila-nova/icone-check.png")
+				var texto_esq: float = lay_t.texto_centro_x - lay_t.texto_larg / 2.0
+				if lay_t.icone_rect.position.x + lay_t.icone_rect.size.x >= texto_esq:
+					sem_sobrepor = false
+				if texto_esq < rect_loja_item(0, tela).position.x + 20.0 or lay_t.texto_centro_x + lay_t.texto_larg / 2.0 > rect_loja_item(0, tela).position.x + rect_loja_item(0, tela).size.x - 20.0:
+					sem_sobrepor = false
+			afirmar(sem_sobrepor, "icone em slot proprio, sem sobrepor texto, conjunto dentro do botao")
+			nivel = 7; moedas = 519; pocoes_vida = 6; pocoes_mana = 2; xp = 300
+			toque_pressionado(rect_vila_engrenagem(tela).get_center(), 1)
+			afirmar(estado == "ajustes", "engrenagem do HUD abre Ajustes")
+			toque_pressionado(rect_ajuste_item(9, tela).get_center(), 1)
+			afirmar(estado == "vila" and nivel == 7 and moedas == 519, "ajustes volta e HUD mantem valores reais")
+			vila_i = 0
+			botao_gamepad(JOY_BUTTON_DPAD_RIGHT)
+			afirmar(vila_i == 1, "gamepad direcional move foco da vila")
+			botao_gamepad(JOY_BUTTON_DPAD_DOWN)
+			afirmar(vila_i == 5, "gamepad desce para a fileira de baixo da vila")
+			botao_gamepad(JOY_BUTTON_DPAD_UP)
+			botao_gamepad(JOY_BUTTON_DPAD_LEFT)
+			afirmar(vila_i == 0, "gamepad volta o foco para FASES")
+			toque_pressionado(rect_vila_item(0, tela).get_center(), 1)
+			afirmar(estado == "fases", "FASES abre selecao apos foco gamepad")
+			botao_gamepad(JOY_BUTTON_B)
+			afirmar(estado == "vila", "gamepad B volta da selecao para a vila")
+			for t2 in [Vector2(2400, 1080), Vector2(2220, 1080)]:
+				afirmar(rect_vila_engrenagem(t2).position.x + 94 <= t2.x and rect_vila_item(0, t2).position.y > t2.y * 0.68, "HUD/botoes da vila dentro de %s sem cobrir a fonte" % str(t2))
 			iniciar_fase(0)
 			abrir_pausa()
 			afirmar(estado == "pausa", "pausa abre sobre o jogo")
@@ -4868,6 +5146,8 @@ func preparar_shot() -> void:
 	var base_shot := shot_nome.replace("-2220", "")
 	usar_touch = base_shot in ["combate", "fenda-luz", "fenda-cinzas", "chefe", "portal", "portal-fechado", "portal-cinzas", "portal-fechado-cinzas", "portal-abertura", "portal-encostado", "floresta-luz", "floresta-cinzas", "montanha-luz", "montanha-cinzas", "ruinas-luz", "ruinas-cinzas", "chefe-gargula", "chefe-pedra", "lago-luz", "lago-cinzas", "deserto-luz", "deserto-cinzas", "chefe-malakhor", "chefe-malakhor-cinzas", "combo-alto", "chefe-barra", "portal-entrada", "chefe-cinzas", "portal-selado-restante", "palacio-salao", "palacio-vitrais-cinzas", "rurik-luz", "rurik-cinzas", "futuro-luz", "futuro-cinzas", "guardiao-luz", "guardiao-cinzas", "slime-neon", "sombra-palacio-atual", "sombra-palacio-sem", "sombra-palacio-suave", "sombra-floresta-atual", "sombra-floresta-sem", "sombra-floresta-suave", "sombra-cinzas-atual", "sombra-cinzas-sem", "sombra-cinzas-suave", "andar1", "andar2", "andar3", "combo1", "combo2", "combo3", "esquerda", "dano", "queda", "morte", "giro", "rolar"]
 	match base_shot:
+		"boot":
+			pass # primeira tela apos abrir: vila-menu direto, sem toque
 		"titulo":
 			estado = "titulo"
 		"intro-1", "intro-bussola", "intro-lior":
@@ -4875,7 +5155,7 @@ func preparar_shot() -> void:
 			intro_i = 0 if base_shot == "intro-1" else (1 if base_shot == "intro-bussola" else 2)
 		"menu", "vila-menu":
 			entrar_vila()
-			moedas = 342; pocoes_vida = 4; pocoes_mana = 3; nivel = 5
+			moedas = 342; pocoes_vida = 4; pocoes_mana = 3; nivel = 5; xp = 210
 			vila_i = 0
 		"confirmar":
 			entrar_vila()
@@ -4895,8 +5175,18 @@ func preparar_shot() -> void:
 			entrar_vila()
 		"loja":
 			entrar_vila()
-			loja_aberta = "geral"
+			moedas = 342; loja_aberta = "geral"
 			loja_i = 0
+		"ferreiro":
+			entrar_vila()
+			moedas = 342; loja_aberta = "ferreiro"
+			loja_i = 0
+		"ajustes":
+			entrar_vila()
+			estado_antes_pausa = "vila"; ajustes_i = 3; estado = "ajustes"
+		"comojogar":
+			entrar_vila()
+			estado_antes_pausa = "vila"; estado = "comojogar"
 		"portal", "portal-fechado", "portal-cinzas", "portal-fechado-cinzas", "portal-abertura", "portal-encostado":
 			iniciar_fase(0)
 			onda_atual = ondas.size()

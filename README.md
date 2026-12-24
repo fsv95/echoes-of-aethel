@@ -19,8 +19,36 @@ Aethel**, onde o trono está vazio e os guardas ainda cumprem ordens de alguém
 ausente, e a **Cidade das Fendas**: um Aethel futuro onde a calamidade virou
 tecnologia de fendas e o **Guardião do Relógio** costura passado e futuro.
 
-## Versão atual: 0.9.0-beta
+## Versão atual: 0.9.2-beta
 
+- **Correções de interface (0.9.2)**: o jogo abre direto no menu da
+  Vila de Aethel, sem toque para iniciar (música da vila desde a
+  abertura; arte do título segue nos painéis de história do Novo
+  Jogo). Todo o texto na fonte Vila de Aethel sai em MAIÚSCULAS —
+  as minúsculas da fonte são desenhadas altas e pareciam maiúscula
+  solta no meio da palavra. Ícone dos itens da Loja/Ferreiro em
+  espaço próprio, sem sobrepor a primeira letra, e sombra/placa
+  escura removida de trás de todos os botões (menus, resultado,
+  seleção, pausa e botões touch/pausa/joystick durante a fase);
+  selecionado marcado só com contorno dourado no formato do botão.
+  Gameplay intacto; instala sobre a 0.9.1 mantendo save e estrelas
+- **UI nova da Vila de Aethel (0.9.1)**: vila-menu refeita com o material
+  do Fabrício — fundo limpo da praça (fonte, casas, ferreiro com forja,
+  barraca, moinho, cachoeira e castelo ao pôr do sol) separado em camadas
+  pelo método de máscaras dele (nuvens derivando atrás do moinho/castelo,
+  cachoeira e jatos do chafariz descendo, bacia ondulando, copas balançando,
+  fumaça roxa da chaminé, pétalas da árvore florida, lanternas e forja
+  pulsando), placa VILA DE AETHEL, botões grandes de madeira com ícone
+  (FASES/NOVO JOGO/LOJA/FERREIRO + AJUSTES/COMO JOGAR/SAIR) com estados
+  normal/selecionado/pressionado e foco por toque, mouse, teclado e
+  gamepad (direcional + A/B nos menus), HUD do topo com retrato pixel do
+  Lior e valores reais do save (NV, EXP, moedas, poções) e engrenagem
+  abrindo Ajustes. Seleção de fases, Loja, Ferreiro, Ajustes, Como Jogar,
+  confirmação de Novo Jogo e pausa nos painéis/botões de madeira com a
+  fonte Vila de Aethel do pacote dele. O retrato do Lior também virou o
+  ícone do jogo (Android launcher/adaptive e executável Windows).
+  Gameplay, atos 1-6, balanceamento, portal e botões de combate intactos;
+  save, ajustes e estrelas preservados instalando sobre a 0.9.0
 - **Ato 6 — Cidade das Fendas (0.9.0)**: 6-1 Rua das Ruínas, 6-2 Torres do
   Amanhã (os feixes de luz arrancam a torre para o Vale das Cinzas no meio,
   sincronizado) e 6-3 O Relógio da Cidade contra o **Guardião do Relógio**
@@ -105,11 +133,11 @@ tecnologia de fendas e o **Guardião do Relógio** costura passado e futuro.
 
 Baixe na aba [Releases](https://github.com/fsv95/echoes-of-aethel/releases):
 
-- **Android**: `EchoesOfAethel 0.9.0-beta.apk` — instale por cima da versão
+- **Android**: `EchoesOfAethel 0.9.2-beta.apk` — instale por cima da versão
   anterior para manter o progresso
-- **Windows**: `EchoesOfAethel 0.9.0-beta-windows.zip` — extraia e abra o
+- **Windows**: `EchoesOfAethel 0.9.2-beta-windows.zip` — extraia e abra o
   executável
-- **Código-fonte completo**: `EchoesOfAethel-0.9.0-beta-codigo-fonte.zip` —
+- **Código-fonte completo**: `EchoesOfAethel-0.9.2-beta-codigo-fonte.zip` —
   projeto inteiro para abrir no Godot 4.7.2, com todos os assets e as
   instruções no `LEIAME-CODIGO.txt`
 
