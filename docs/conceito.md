@@ -1,11 +1,6 @@
 # Echoes of Aethel: O Véu Partido
 
-> **Nota (0.8.3-beta):** o jogo nasceu visto de cima, mas em 2026-12-23 Fabrício
-> decidiu transformá-lo em **action RPG lateral** — formato atual, com vila-menu,
-> 4 atos/12 fases, elenco toon e a bússola trocando a fase entre Luz e Cinzas.
-> A história e os personagens abaixo continuam valendo; as descrições de câmera
-> vista de cima são o registro do conceito original.
-
+RPG de ação pixel art estilo Zelda de SNES (ALttP). **Câmera vista de cima, igual a The Legend of Zelda: A Link to the Past** (reforçado por Fabrício em 2026-12-23): mapa visto de cima, personagem anda nas 4/8 direções, casas e árvores no ângulo do ALttP. História e personagens novos, do zero.
 Material visual recebido de Fabrício em 2026-12-23 — ver `INVENTARIO.md`.
 
 ## História (de Fabrício, 2026-12-23)
@@ -83,3 +78,15 @@ A tela de título (ruínas com o logo) é a tela de **clique para iniciar**; ao 
 - **PC abre direto em tela cheia.**
 - **Opções de editar/remapar as teclas** do teclado.
 - **Suporte a gamepad** (navegar nos menus e jogar).
+
+## Estado atual (0.8.8-beta, 2026-12-23)
+
+O jogo virou **action RPG lateral** em arte toon (decisão de Fabrício em
+2026-12-23): vila-menu inicial sem ícones, fases por atos com ondas de
+inimigos, portal de pedra com runas, bússola trocando a fase entre Reino da
+Luz e Vale das Cinzas no meio da batalha. São **5 atos e 15 fases** —
+Floresta dos Sinos, Montanha do Norte, Ruínas do Véu, Lago/Deserto e
+Palácio de Aethel — com fundos HD animados por máscaras e shader, chão
+pintado por bioma e chefes Vigília de Pedra, Gárgula Anciã, Soldado de
+Pedra, Malakhor (Luz e Cinzas) e Capitão Rurik. O texto acima fica como
+registro do conceito original.
