@@ -14,12 +14,35 @@ parou e as ruínas sussurram.
 vidro rachada** capaz de abrir fendas entre os dois planos. Em busca do mestre
 desaparecido, **Mestre Eldan**, ele atravessa florestas, montanhas, ruínas, lago e
 deserto — trocando de plano no meio da batalha para enfrentar o que só existe do
-outro lado do véu — até encarar **Malakhor, o Arquiteto das Fendas** — e depois o **Palácio de
+outro lado do véu — até encarar **Malakhor, o Arquiteto das Fendas**, o **Palácio de
 Aethel**, onde o trono está vazio e os guardas ainda cumprem ordens de alguém
-ausente.
+ausente, e a **Cidade das Fendas**: um Aethel futuro onde a calamidade virou
+tecnologia de fendas e o **Guardião do Relógio** costura passado e futuro.
 
-## Versão atual: 0.8.8-beta
+## Versão atual: 0.9.0-beta
 
+- **Ato 6 — Cidade das Fendas (0.9.0)**: 6-1 Rua das Ruínas, 6-2 Torres do
+  Amanhã (os feixes de luz arrancam a torre para o Vale das Cinzas no meio,
+  sincronizado) e 6-3 O Relógio da Cidade contra o **Guardião do Relógio**
+  (~5200 HP, estocada de lança-ponteiro com rastro, salto com zona de pouso
+  telegrafada, chamado de drones/autômatos e, na fase 2 nas Cinzas, pulso de
+  tempo que inverte movimento e direção de ataque por 3s com aviso e placa —
+  pausa e poção não invertem). Inimigos novos: autômato de engrenagem (corte
+  de energia + pisão em área), drone de fenda (plasma roxo, recua
+  encurralado), temponauta (flecha de tempo que desacelera 2s + teleporte em
+  engrenagens) e slime neon nas 6-1/6-2. Fundos da cidade animados (nuvens,
+  ilhas flutuantes, portais pulsando, telas neon, circuitos, cachoeira;
+  relâmpago e feixes nas Cinzas), chão de pedra/circuitos e seleção para
+  6 atos/18 fases. Quem completou a 5-3 entra com a 6-1 desbloqueada e selo
+  PRÓXIMA, save e estrelas preservados; a vitória sobre Rurik vira transição
+  para a cidade
+- **Recorte da introdução (0.8.10)**: Lior e bússola dos painéis 2/3 e
+  3/3 recortados de novo, sem franja nem halo branco e sem cunhas
+  brancas nos raios (brilho roxo translúcido), com borda escura
+  uniforme ao redor do personagem e da caixa dourada. Nada mais mudou
+- **Artes da introdução (0.8.9)**: fundo novo de título/introdução,
+  bússola rachada e Lior refeitos em alta qualidade nos painéis da
+  introdução. Nada mais mudou no jogo da 0.8.8
 - **Ato 5 — Palácio de Aethel (0.8.8)**: 5-1 Salão de Entrada, 5-2 Galeria
   dos Vitrais (os vitrais quebram no meio e a luta termina no Vale das
   Cinzas) e 5-3 Sala do Trono contra o **Capitão Rurik**, guarda do trono
@@ -53,9 +76,9 @@ ausente.
   integrada ao fundo, rolando com a câmera sem emenda
 - **Vila-menu inicial**: título, vila desenhada e placas de madeira — Fases, Novo
   Jogo, Loja, Ferreiro, Ajustes, Como Jogar e Sair, sem ícones
-- **5 atos e 15 fases**: Floresta dos Sinos, Montanha do Norte, Ruínas do Véu,
-  Lago/Deserto e Palácio de Aethel, cada fase nos dois planos, com cadeados,
-  estrelas e botão Próxima Fase
+- **6 atos e 18 fases**: Floresta dos Sinos, Montanha do Norte, Ruínas do Véu,
+  Lago/Deserto, Palácio de Aethel e Cidade das Fendas, cada fase nos dois
+  planos, com cadeados, estrelas e botão Próxima Fase
 - **Bússola entre planos**: troque entre Reino da Luz e Vale das Cinzas no mesmo
   ponto da fase — cenário, inimigos e recompensas mudam
 - **Combate fluido**: combo de 3 golpes avançando (o terceiro é salto com corte
@@ -65,25 +88,28 @@ ausente.
   queda e morte nos dois lados; 8 inimigos (geleia, saqueador, arqueiro, lobo,
   planta carnívora, aparição, fogo-fátuo e gárgula), escaravelho do deserto e os
   chefes **Vigília de Pedra**, **Gárgula Anciã**, **Soldado de Pedra**,
-  **Malakhor** nas formas da Luz e das Cinzas e o **Capitão Rurik** do palácio
+  **Malakhor** nas formas da Luz e das Cinzas, o **Capitão Rurik** do palácio
+  e o **Guardião do Relógio** da Cidade das Fendas
 - **Portal de pedra com runas**: selado com correntes e cadeado durante as ondas,
   aberto com vórtice girando — runas acesas em dourado na Luz, roxo nas Cinzas
 - Fundos desenhados completos em tela cheia, chão com profundidade em cada ato,
   parallax, poeira nos pés e sombra de contato
 - Progressão com nível, EXP, moedas, poções, loja e ferreiro na vila
-- **Android**: joystick e botões touch desenhados (Atacar, Giro, Corte, Bússola,
-  Rolar, Poção e Pausa), telas 20:9 e 18.5:9
+- **Slime redonda sem pernas em 16 das 18 fases**: verde na Luz, roxa nas
+  Cinzas, dourada no palácio e neon roxo/ciano na Cidade das Fendas
+- **Android**: joystick e botões touch desenhados sem texto (Atacar, Giro,
+  Corte, Bússola, Rolar, Poção e Pausa), telas 20:9 e 18.5:9
 - **PC**: tela cheia direto, teclas editáveis e suporte a gamepad
 
 ## Como baixar
 
 Baixe na aba [Releases](https://github.com/fsv95/echoes-of-aethel/releases):
 
-- **Android**: `EchoesOfAethel 0.8.8-beta.apk` — instale por cima da versão
+- **Android**: `EchoesOfAethel 0.9.0-beta.apk` — instale por cima da versão
   anterior para manter o progresso
-- **Windows**: `EchoesOfAethel 0.8.8-beta-windows.zip` — extraia e abra o
+- **Windows**: `EchoesOfAethel 0.9.0-beta-windows.zip` — extraia e abra o
   executável
-- **Código-fonte completo**: `EchoesOfAethel-0.8.8-beta-codigo-fonte.zip` —
+- **Código-fonte completo**: `EchoesOfAethel-0.9.0-beta-codigo-fonte.zip` —
   projeto inteiro para abrir no Godot 4.7.2, com todos os assets e as
   instruções no `LEIAME-CODIGO.txt`
 
