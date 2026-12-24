@@ -26,6 +26,7 @@ uniform float relampago = 0.0;
 uniform vec3 cor_relampago : source_color = vec3(0.55, 0.7, 1.0);
 uniform float alpha_nuvens = 1.0;
 uniform vec2 calor;
+uniform float cinzas_forca = 0.0; // 0.9.3 clima gotico so nas Cinzas
 
 float ruido(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
 
@@ -112,6 +113,25 @@ void fragment() {
 		float v = luz_cor[i].w;
 		float pulso = 0.7 + 0.2 * sin(TIME * v + float(i)) + 0.1 * sin(TIME * v * 2.3);
 		cor.rgb += luz_cor[i].rgb * g * luz_pos[i].w * pulso;
+	}
+	// 0.9.3: grade gotico aprovado do Vale das Cinzas sobre o fundo
+	// (personagens/portal/HUD fora daqui): roxo/neon puxa p/ azul
+	// indigo/abismo, dessatura e escurece com a distancia (topo),
+	// luz ambar existente protegida como ponto quente raro, vinheta
+	// suave. Forca 0 = fundo aprovado byte a byte como antes.
+	if (cinzas_forca > 0.001) {
+		float f = clamp(cinzas_forca, 0.0, 1.0);
+		vec3 c = cor.rgb;
+		float luma = dot(c, vec3(0.299, 0.587, 0.114));
+		float ambar = smoothstep(0.08, 0.35, c.r - c.b)
+			* smoothstep(0.25, 0.55, c.r) * (1.0 - smoothstep(0.75, 0.95, c.g));
+		vec3 frio = mix(c, vec3(luma), 0.45);
+		frio = vec3(frio.r * 0.62, frio.g * 0.82, frio.b * 1.18 + 0.03);
+		frio *= mix(0.80, 1.0, smoothstep(0.0, 0.75, UV.y));
+		frio = mix(vec3(0.05, 0.09, 0.16), frio, 0.92);
+		cor.rgb = mix(c, mix(frio, c * vec3(1.06, 0.99, 0.86), ambar * 0.85), f);
+		float d = distance(UV, vec2(0.5, 0.46));
+		cor.rgb *= 1.0 - f * 0.26 * smoothstep(0.45, 0.95, d);
 	}
 	COLOR = cor;
 }

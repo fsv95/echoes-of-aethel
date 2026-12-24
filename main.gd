@@ -1,11 +1,13 @@
 extends Node2D
-# Echoes of Aethel: O Véu Partido — 0.9.0-beta (Ato 6 Cidade das Fendas:
+# Echoes of Aethel: O Véu Partido — 0.9.4-beta (9 fases extras opcionais:
+# Lanternas/Torre/Portao/Terraco/Lago/Desfiladeiro/Escadaria Real/Defesa da Vila/Portais;
+# 18 principais + 9 extras = 27; extra abre ao vencer o chefe do ato)
 # passado x futuro, automato/drone/temponauta, Guardiao do Relogio e
 # slime neon; mantem Ato 5, sombra suave e slime em quase toda fase)
 # Action RPG lateral: vila hub, fases por atos, combo, HP/MP, habilidades,
 # poções, portal e a bússola trocando a fase entre Luz e Cinzas.
 
-const VERSAO := "0.9.2-beta"
+const VERSAO := "0.9.4-beta"
 const LANE_MAX := 250.0
 const PORTAL_LANE := 150.0 # lane da base do portal (profundidade)
 const PORTAL_RAIO_X := 218.0 # footprint solido do portal selado
@@ -81,6 +83,14 @@ var ultimo_tempo_passo := -1
 var camada_fundo_vila: CanvasLayer
 var camada_ambiente_menu: CanvasLayer
 var camada_nevoa_fase: CanvasLayer
+var camada_nevoa_fundo: CanvasLayer
+var mat_nevoa_fundo: ShaderMaterial
+# 0.9.3: clima gotico aprovado so no Vale das Cinzas (grade indigo/
+# abismo + nevoa em camadas + poeira marfim/ambar, personagens fora).
+# forca interpolada na troca de plano; 1.0 atos 1-5, 0.9 Cidade das
+# Fendas (neon legivel), 0 na Luz e na vila.
+var atmosfera_forca := 0.0
+var atmosfera_alvo := 0.0
 var camada_frente_shader: CanvasLayer
 var rect_frente_shader: TextureRect
 var mat_nevoa_fase: ShaderMaterial
@@ -121,6 +131,24 @@ const FUNDOS_ANIMADOS := {
 	"fundo-palacio-trono-cinzas": {"vel_nuvens": 0.0, "ondular_ceu": 1.4, "forca_vento": 1.5, "estrelas": 0.9, "limite_estrelas": 0.68, "relampago": 1.0, "cor_relampago": Color(0.62, 0.45, 1.0), "particulas": "nevoa", "luzes": [[0.500, 0.215, 0.090, 0.26, 0.72, 0.45, 1, 2.6], [0.122, 0.40, 0.065, 0.13, 0.72, 0.5, 1, 1.8], [0.878, 0.40, 0.065, 0.13, 0.72, 0.5, 1, 2.1], [0.500, 0.55, 0.065, 0.30, 0.70, 0.35, 1, 3.2], [0.180, 0.78, 0.045, 0.28, 0.70, 0.35, 1, 2.0], [0.820, 0.78, 0.045, 0.28, 0.70, 0.35, 1, 2.4]]},
 	"fundo-futuro-luz": {"vel_nuvens": 12.0, "ondular_ceu": 0.8, "forca_vento": 2.4, "vel_agua": 85.0, "raios_sol": 0.45, "alpha_nuvens": 0.75, "particulas": "neon", "luzes": [[0.235, 0.630, 0.075, 0.34, 0.68, 0.38, 1, 2.2], [0.845, 0.555, 0.070, 0.34, 0.68, 0.38, 1, 2.9], [0.445, 0.625, 0.035, 0.30, 0.68, 0.38, 1, 3.6], [0.340, 0.430, 0.055, 0.22, 0.35, 0.85, 1, 5.0], [0.405, 0.530, 0.040, 0.22, 1, 0.4, 0.9, 6.5], [0.315, 0.570, 0.038, 0.20, 0.35, 0.9, 1, 4.2], [0.695, 0.510, 0.045, 0.22, 0.35, 0.85, 1, 5.8], [0.645, 0.625, 0.040, 0.20, 0.4, 0.8, 1, 4.6], [0.685, 0.615, 0.032, 0.24, 1, 0.62, 0.25, 3.4], [0.985, 0.465, 0.040, 0.22, 1, 0.4, 0.9, 6.0], [0.725, 0.610, 0.040, 0.16, 0.6, 0.85, 1, 2.6], [0.180, 0.820, 0.050, 0.16, 0.4, 0.85, 1, 3.0], [0.420, 0.860, 0.050, 0.16, 1, 0.66, 0.3, 3.8], [0.660, 0.830, 0.050, 0.16, 0.72, 0.4, 1, 4.6], [0.880, 0.870, 0.050, 0.16, 0.4, 0.9, 1, 5.4]]},
 	"fundo-futuro-cinzas": {"vel_nuvens": 7.0, "ondular_ceu": 1.4, "forca_vento": 1.9, "vel_agua": 70.0, "estrelas": 1.0, "limite_estrelas": 0.42, "relampago": 1.0, "cor_relampago": Color(0.62, 0.42, 1.0), "raios_sol": 0.38, "alpha_nuvens": 0.85, "particulas": "vagalume_roxo", "luzes": [[0.235, 0.630, 0.080, 0.44, 0.72, 0.4, 1, 2.6], [0.845, 0.555, 0.075, 0.44, 0.72, 0.4, 1, 3.3], [0.445, 0.625, 0.038, 0.38, 0.72, 0.4, 1, 4.0], [0.340, 0.430, 0.058, 0.30, 0.35, 0.9, 1, 5.6], [0.405, 0.530, 0.042, 0.30, 1, 0.42, 0.95, 7.0], [0.695, 0.510, 0.048, 0.30, 0.35, 0.9, 1, 6.2], [0.645, 0.625, 0.042, 0.28, 0.4, 0.85, 1, 5.0], [0.985, 0.465, 0.042, 0.30, 1, 0.42, 0.95, 6.6], [0.725, 0.610, 0.042, 0.20, 0.62, 0.8, 1, 3.0], [0.180, 0.820, 0.052, 0.24, 0.42, 0.9, 1, 3.4], [0.420, 0.860, 0.052, 0.24, 1, 0.68, 0.32, 4.2], [0.660, 0.830, 0.052, 0.24, 0.75, 0.42, 1, 5.0], [0.880, 0.870, 0.052, 0.24, 0.42, 0.95, 1, 5.8], [0.070, 0.175, 0.045, 0.20, 0.45, 0.9, 1, 2.4]]},
+	"fundo-extra-lanternas-luz": {"vel_nuvens": 0.0, "ondular_ceu": 2.2, "forca_vento": 2.8, "raios_sol": 0.8, "particulas": "polen", "luzes": [[0.212, 0.500, 0.042, 0.34, 1, 0.65, 0.2, 5], [0.462, 0.405, 0.042, 0.34, 1, 0.65, 0.2, 6], [0.712, 0.500, 0.042, 0.34, 1, 0.65, 0.2, 4.5]]},
+	"fundo-extra-lanternas-cinzas": {"vel_nuvens": 0.0, "ondular_ceu": 1.8, "forca_vento": 1.6, "estrelas": 1.0, "limite_estrelas": 0.30, "particulas": "vagalume_roxo", "luzes": [[0.212, 0.500, 0.052, 0.42, 1, 0.65, 0.2, 6], [0.462, 0.405, 0.052, 0.42, 1, 0.65, 0.2, 7], [0.712, 0.500, 0.052, 0.42, 1, 0.65, 0.2, 5]]},
+	"fundo-extra-torre-luz": {"vel_nuvens": 9.0, "ondular_ceu": 0.6, "forca_vento": 2.4, "vel_agua": 95.0, "raios_sol": 0.6, "alpha_nuvens": 0.6, "particulas": "polen", "luzes": [[0.845, 0.125, 0.095, 0.14, 1, 0.95, 0.7, 1.2], [0.792, 0.425, 0.032, 0.36, 1, 0.68, 0.25, 4]]},
+	"fundo-extra-torre-cinzas": {"vel_nuvens": 5.0, "ondular_ceu": 1.2, "forca_vento": 1.7, "vel_agua": 85.0, "estrelas": 1.0, "limite_estrelas": 0.32, "alpha_nuvens": 0.7, "particulas": "neve", "luzes": [[0.845, 0.125, 0.085, 0.12, 0.85, 0.88, 1, 1], [0.792, 0.425, 0.038, 0.42, 1, 0.68, 0.25, 5]]},
+	"fundo-extra-portao-luz": {"vel_nuvens": 8.0, "ondular_ceu": 0.8, "forca_vento": 2.2, "raios_sol": 0.7, "alpha_nuvens": 0.55, "particulas": "polen", "luzes": [[0.500, 0.285, 0.045, 0.40, 1, 0.25, 0.3, 3], [0.415, 0.500, 0.034, 0.34, 1, 0.65, 0.2, 6], [0.585, 0.500, 0.034, 0.34, 1, 0.65, 0.2, 7], [0.088, 0.525, 0.030, 0.30, 1, 0.68, 0.3, 5], [0.315, 0.525, 0.030, 0.30, 1, 0.68, 0.3, 5.5], [0.655, 0.525, 0.030, 0.30, 1, 0.68, 0.3, 6], [0.915, 0.525, 0.030, 0.30, 1, 0.68, 0.3, 6.5]]},
+	"fundo-extra-portao-cinzas": {"vel_nuvens": 4.0, "ondular_ceu": 1.4, "forca_vento": 1.5, "estrelas": 0.9, "limite_estrelas": 0.30, "alpha_nuvens": 0.7, "particulas": "nevoa", "luzes": [[0.500, 0.285, 0.052, 0.48, 1, 0.25, 0.3, 3.5], [0.415, 0.500, 0.042, 0.44, 1, 0.65, 0.2, 7], [0.585, 0.500, 0.042, 0.44, 1, 0.65, 0.2, 8], [0.088, 0.525, 0.038, 0.40, 1, 0.68, 0.3, 6], [0.315, 0.525, 0.038, 0.40, 1, 0.68, 0.3, 6.5], [0.655, 0.525, 0.038, 0.40, 1, 0.68, 0.3, 7], [0.915, 0.525, 0.038, 0.40, 1, 0.68, 0.3, 7.5]]},
+	"fundo-extra-terraco-luz": {"vel_nuvens": 8.0, "ondular_ceu": 0.8, "forca_vento": 2.6, "vel_agua": 90.0, "raios_sol": 0.65, "relampago": 0.8, "cor_relampago": Color(1.0, 0.85, 0.45), "alpha_nuvens": 0.55, "particulas": "polen", "luzes": [[0.855, 0.130, 0.090, 0.14, 1, 0.95, 0.7, 1.2], [0.765, 0.585, 0.034, 0.38, 1, 0.62, 0.2, 8], [0.855, 0.585, 0.034, 0.38, 1, 0.62, 0.2, 9], [0.630, 0.180, 0.070, 0.22, 1, 0.85, 0.5, 2.5]]},
+	"fundo-extra-terraco-cinzas": {"vel_nuvens": 4.0, "ondular_ceu": 1.4, "forca_vento": 1.8, "vel_agua": 80.0, "estrelas": 1.0, "limite_estrelas": 0.34, "relampago": 1.0, "cor_relampago": Color(0.35, 0.95, 0.9), "alpha_nuvens": 0.7, "particulas": "nevoa", "luzes": [[0.855, 0.130, 0.082, 0.12, 0.85, 0.9, 1, 1], [0.765, 0.585, 0.040, 0.46, 1, 0.62, 0.2, 9], [0.855, 0.585, 0.040, 0.46, 1, 0.62, 0.2, 10], [0.630, 0.180, 0.075, 0.30, 0.35, 0.95, 0.9, 3]]},
+	"fundo-extra-lago-luz": {"vel_nuvens": 9.0, "ondular_ceu": 0.6, "forca_vento": 2.2, "vel_agua": 80.0, "raios_sol": 0.6, "alpha_nuvens": 0.6, "particulas": "polen", "luzes": [[0.170, 0.105, 0.090, 0.14, 1, 0.95, 0.7, 1.3], [0.500, 0.560, 0.036, 0.18, 1, 0.8, 0.35, 2.5]]},
+	"fundo-extra-lago-cinzas": {"vel_nuvens": 5.0, "ondular_ceu": 1.2, "forca_vento": 1.5, "vel_agua": 65.0, "estrelas": 1.0, "limite_estrelas": 0.36, "alpha_nuvens": 0.75, "particulas": "vagalume_roxo", "luzes": [[0.330, 0.150, 0.080, 0.12, 0.85, 0.88, 1, 1], [0.500, 0.560, 0.038, 0.20, 1, 0.78, 0.35, 2.2]]},
+	"fundo-extra-desfiladeiro-luz": {"vel_nuvens": 10.0, "ondular_ceu": 0.4, "forca_vento": 1.4, "calor": [0.40, 0.62], "alpha_nuvens": 0.55, "particulas": "areia", "luzes": [[0.860, 0.110, 0.098, 0.15, 1, 0.95, 0.7, 1.5]]},
+	"fundo-extra-desfiladeiro-cinzas": {"vel_nuvens": 5.0, "ondular_ceu": 1.2, "forca_vento": 1.6, "estrelas": 1.0, "limite_estrelas": 0.30, "alpha_nuvens": 0.75, "particulas": "areia", "luzes": [[0.860, 0.110, 0.085, 0.12, 0.85, 0.88, 1, 1]]},
+	"fundo-extra-vila-luz": {"vel_nuvens": 8.0, "ondular_ceu": 0.6, "forca_vento": 2.2, "vel_agua": 95.0, "raios_sol": 0.55, "alpha_nuvens": 0.55, "particulas": "polen", "luzes": [[0.628, 0.465, 0.040, 0.40, 1, 0.52, 0.16, 9], [0.245, 0.475, 0.026, 0.28, 1, 0.72, 0.35, 7], [0.335, 0.475, 0.026, 0.28, 1, 0.72, 0.35, 8], [0.875, 0.475, 0.028, 0.30, 1, 0.72, 0.35, 6], [0.500, 0.660, 0.065, 0.16, 0.45, 0.75, 1, 2.5], [0.660, 0.140, 0.090, 0.13, 1, 0.9, 0.68, 1]]},
+	"fundo-extra-vila-cinzas": {"vel_nuvens": 4.0, "ondular_ceu": 1.2, "forca_vento": 1.6, "vel_agua": 85.0, "estrelas": 1.0, "limite_estrelas": 0.30, "alpha_nuvens": 0.75, "particulas": "vagalume_roxo", "luzes": [[0.628, 0.465, 0.046, 0.50, 1, 0.52, 0.16, 10], [0.245, 0.475, 0.032, 0.40, 1, 0.72, 0.35, 8], [0.335, 0.475, 0.032, 0.40, 1, 0.72, 0.35, 9], [0.875, 0.475, 0.034, 0.42, 1, 0.72, 0.35, 7], [0.500, 0.660, 0.065, 0.18, 0.45, 0.75, 1, 2.5], [0.255, 0.160, 0.080, 0.12, 0.85, 0.88, 1, 1], [0.675, 0.295, 0.030, 0.30, 1, 0.6, 0.2, 11]]},
+	"fundo-extra-portais-luz": {"vel_nuvens": 9.0, "ondular_ceu": 0.7, "forca_vento": 2.6, "vel_agua": 85.0, "raios_sol": 0.45, "alpha_nuvens": 0.55, "particulas": "neon", "luzes": [[0.185, 0.575, 0.060, 0.40, 0.72, 0.4, 1, 3], [0.825, 0.555, 0.060, 0.40, 0.72, 0.4, 1, 3.6], [0.315, 0.420, 0.045, 0.26, 0.35, 0.9, 1, 5], [0.630, 0.400, 0.045, 0.26, 0.4, 0.85, 1, 5.6], [0.800, 0.595, 0.030, 0.34, 1, 0.62, 0.2, 8], [0.855, 0.595, 0.030, 0.34, 1, 0.62, 0.2, 9]]},
+	"fundo-extra-portais-cinzas": {"vel_nuvens": 5.0, "ondular_ceu": 1.3, "forca_vento": 1.9, "vel_agua": 75.0, "estrelas": 1.0, "limite_estrelas": 0.36, "alpha_nuvens": 0.75, "particulas": "neon", "luzes": [[0.185, 0.575, 0.068, 0.50, 0.72, 0.4, 1, 3.4], [0.825, 0.555, 0.068, 0.50, 0.72, 0.4, 1, 4], [0.315, 0.420, 0.050, 0.32, 0.35, 0.9, 1, 5.6], [0.630, 0.400, 0.050, 0.32, 0.4, 0.85, 1, 6.2], [0.800, 0.595, 0.034, 0.42, 1, 0.62, 0.2, 9], [0.855, 0.595, 0.034, 0.42, 1, 0.62, 0.2, 10], [0.705, 0.135, 0.080, 0.12, 0.85, 0.88, 1, 1]]},
+	"fundo-extra-palacio-luz": {"vel_nuvens": 0.0, "ondular_ceu": 0.35, "forca_vento": 1.6, "raios_sol": 0.9, "particulas": "polen", "luzes": [[0.265, 0.200, 0.055, 0.40, 1, 0.72, 0.35, 9], [0.715, 0.200, 0.055, 0.40, 1, 0.72, 0.35, 10], [0.035, 0.420, 0.028, 0.36, 1, 0.68, 0.25, 7], [0.965, 0.420, 0.028, 0.36, 1, 0.68, 0.25, 8], [0.185, 0.450, 0.045, 0.22, 0.75, 0.55, 1, 2.5], [0.795, 0.450, 0.045, 0.22, 0.75, 0.55, 1, 3], [0.855, 0.450, 0.045, 0.22, 1, 0.6, 0.5, 3.5], [0.300, 0.820, 0.060, 0.16, 0.7, 0.6, 1, 4], [0.700, 0.820, 0.060, 0.16, 1, 0.65, 0.55, 4.6], [0.500, 0.380, 0.040, 0.30, 1, 0.8, 0.45, 5]]},
+	"fundo-extra-palacio-cinzas": {"vel_nuvens": 0.0, "ondular_ceu": 0.35, "forca_vento": 1.2, "raios_sol": 0.5, "particulas": "nevoa", "luzes": [[0.265, 0.200, 0.050, 0.44, 1, 0.68, 0.3, 9], [0.715, 0.200, 0.050, 0.44, 1, 0.68, 0.3, 10], [0.035, 0.420, 0.028, 0.40, 1, 0.65, 0.25, 7], [0.965, 0.420, 0.028, 0.40, 1, 0.65, 0.25, 8], [0.185, 0.450, 0.048, 0.26, 0.55, 0.7, 1, 2.5], [0.795, 0.450, 0.048, 0.26, 0.55, 0.7, 1, 3], [0.855, 0.450, 0.048, 0.26, 0.7, 0.65, 1, 3.5], [0.300, 0.820, 0.060, 0.18, 0.55, 0.7, 1, 4], [0.700, 0.820, 0.060, 0.18, 0.7, 0.65, 1, 4.6]]},
 	"fundo-chefe": {"vel_nuvens": 15.0, "ondular_ceu": 0.0, "forca_vento": 2.4, "raios_sol": 0.50, "particulas": "polen", "luzes": [[0.500, 0.110, 0.028, 0.42, 1, 0.22, 0.22, 2.5], [0.445, 0.410, 0.024, 0.32, 1, 0.65, 0.2, 7], [0.557, 0.410, 0.024, 0.32, 1, 0.65, 0.2, 8], [0.205, 0.491, 0.028, 0.28, 1, 0.65, 0.2, 5], [0.395, 0.491, 0.028, 0.28, 1, 0.65, 0.2, 6], [0.595, 0.491, 0.028, 0.28, 1, 0.65, 0.2, 4.5], [0.795, 0.491, 0.028, 0.28, 1, 0.65, 0.2, 5.5], [0.868, 0.167, 0.060, 0.12, 1, 0.95, 0.7, 1.2]]},
 }
 var camada_chao_shader: CanvasLayer
@@ -138,11 +166,26 @@ uniform float alpha_max = 0.12;
 uniform vec4 cor : source_color = vec4(1.0);
 uniform float manter_cor = 0.0;
 uniform float tint_forca = 0.0;
+uniform float cinzas_forca = 0.0;
+uniform float cinzas_escurecer = 0.0;
 void fragment() {
 	vec2 uv = vec2(fract(UV.x * repeticoes_x + offset_x + TIME * velocidade),
 		fract(UV.y * repeticoes_y));
 	vec4 t = texture(TEXTURE, uv);
 	vec3 rgb = mix(cor.rgb, t.rgb * mix(vec3(1.0), cor.rgb, tint_forca), manter_cor);
+	// grade gotico das Cinzas no chao/primeiro plano (manter_cor):
+	// roxo puxa p/ azul frio, dessatura e escurece; ambar protegido
+	if (cinzas_forca > 0.001 && manter_cor > 0.5) {
+		float f = clamp(cinzas_forca, 0.0, 1.0);
+		float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+		float ambar = smoothstep(0.08, 0.35, rgb.r - rgb.b)
+			* smoothstep(0.25, 0.55, rgb.r) * (1.0 - smoothstep(0.75, 0.95, rgb.g));
+		vec3 frio = mix(rgb, vec3(luma), 0.38);
+		frio = vec3(frio.r * 0.68, frio.g * 0.86, frio.b * 1.14 + 0.02);
+		frio *= 0.90 - cinzas_escurecer;
+		frio = mix(vec3(0.045, 0.08, 0.15), frio, 0.93);
+		rgb = mix(rgb, mix(frio, rgb * vec3(1.05, 0.98, 0.85), ambar * 0.8), f);
+	}
 	COLOR = vec4(rgb, t.a * alpha_max * mix(cor.a, 1.0, manter_cor));
 }
 """
@@ -236,6 +279,15 @@ const FASES := [
 	{"nome": "6-1  Rua das Ruínas", "ato": "Ato 6 - Cidade das Fendas", "largura": 5800.0, "musica": "batalha", "luz": "fundo-futuro-luz", "cinzas": "fundo-futuro-cinzas", "mult": 3.45, "chefe": ""},
 	{"nome": "6-2  Torres do Amanhã", "ato": "Ato 6 - Cidade das Fendas", "largura": 6200.0, "musica": "cinzas", "luz": "fundo-futuro-luz", "cinzas": "fundo-futuro-cinzas", "mult": 3.65, "chefe": ""},
 	{"nome": "6-3  O Relógio da Cidade", "ato": "Ato 6 - Cidade das Fendas", "largura": 3800.0, "musica": "dungeon-santuario", "luz": "fundo-futuro-luz", "cinzas": "fundo-futuro-cinzas", "mult": 3.85, "chefe": "guardiao"},
+	{"nome": "EXTRA  Floresta das Lanternas", "ato": "Ato 1 - Floresta dos Sinos", "ato_num": 0, "extra": true, "largura": 5800.0, "musica": "floresta", "luz": "fundo-extra-lanternas-luz", "cinzas": "fundo-extra-lanternas-cinzas", "mult": 1.30, "chefe": "", "intro": "As lanternas da clareira acendem sozinhas. Algo fareja a luz."},
+	{"nome": "EXTRA  Torre da Cachoeira", "ato": "Ato 2 - Montanha do Norte", "ato_num": 1, "extra": true, "largura": 6000.0, "musica": "batalha", "luz": "fundo-extra-torre-luz", "cinzas": "fundo-extra-torre-cinzas", "mult": 1.65, "chefe": "", "intro": "A janela da torre acendeu de novo. Quem vigia a cachoeira agora?"},
+	{"nome": "EXTRA  Portão Selado", "ato": "Ato 3 - Ruínas do Véu", "ato_num": 2, "extra": true, "largura": 6000.0, "musica": "cinzas", "luz": "fundo-extra-portao-luz", "cinzas": "fundo-extra-portao-cinzas", "mult": 2.15, "chefe": "", "intro": "A gema vermelha pulsa no portão. Ele não abre — mas chama."},
+	{"nome": "EXTRA  Terraço das Ruínas", "ato": "Ato 3 - Ruínas do Véu", "ato_num": 2, "extra": true, "largura": 6200.0, "musica": "batalha", "luz": "fundo-extra-terraco-luz", "cinzas": "fundo-extra-terraco-cinzas", "mult": 2.22, "chefe": "", "intro": "Uma fenda de relâmpago rasga o céu sobre o terraço de pedra."},
+	{"nome": "EXTRA  Lago do Santuário", "ato": "Ato 4 - Lago e Deserto", "ato_num": 3, "extra": true, "largura": 6000.0, "musica": "floresta", "luz": "fundo-extra-lago-luz", "cinzas": "fundo-extra-lago-cinzas", "mult": 2.58, "chefe": "", "intro": "O santuário da ilha reflete nos dois planos. A margem guarda o caminho."},
+	{"nome": "EXTRA  Desfiladeiro do Sol", "ato": "Ato 4 - Lago e Deserto", "ato_num": 3, "extra": true, "largura": 6200.0, "musica": "batalha", "luz": "fundo-extra-desfiladeiro-luz", "cinzas": "fundo-extra-desfiladeiro-cinzas", "mult": 2.66, "chefe": "", "intro": "O sol castiga o cânion de dia; à noite, a areia sussurra."},
+	{"nome": "EXTRA  Escadaria Real", "ato": "Ato 5 - Palácio de Aethel", "ato_num": 4, "extra": true, "largura": 6200.0, "musica": "batalha", "luz": "fundo-extra-palacio-luz", "cinzas": "fundo-extra-palacio-cinzas", "mult": 3.45, "chefe": "", "intro": "Os lustres do salão acendem sozinhos. A guarda não reconhece o Lior."},
+	{"nome": "ESPECIAL  Defesa da Vila", "ato": "Ato 6 - Cidade das Fendas", "ato_num": 5, "extra": true, "especial": true, "largura": 6400.0, "musica": "batalha", "luz": "fundo-extra-vila-luz", "cinzas": "fundo-extra-vila-cinzas", "mult": 3.95, "chefe": "", "intro": "A fenda abriu sobre a praça. A Vila de Aethel precisa do Lior!"},
+	{"nome": "EXTRA  Terraço dos Portais", "ato": "Ato 6 - Cidade das Fendas", "ato_num": 5, "extra": true, "largura": 6400.0, "musica": "cinzas", "luz": "fundo-extra-portais-luz", "cinzas": "fundo-extra-portais-cinzas", "mult": 4.05, "chefe": "", "intro": "Dois portais desenhados na pedra — só um obedece à bússola: o seu."},
 ]
 
 const INIMIGOS := {
@@ -257,6 +309,37 @@ const INIMIGOS := {
 	"temponauta": {"nome": "Temponauta", "hp": 44.0, "vel": 138.0, "dano": 13.0, "altura": 332.0, "alcance": 720.0, "prep": 0.75, "rec": 1.0, "xp": 32, "moedas": 30, "tex": "inimigos/toon-temponauta", "frames": 3, "tipo": "temponauta", "knock": 0.75},
 	"geleia_neon": {"nome": "Slime Neon", "hp": 36.0, "vel": 102.0, "dano": 10.0, "altura": 172.0, "alcance": 125.0, "prep": 0.3, "rec": 0.45, "xp": 16, "moedas": 10, "tex": "inimigos/toon-geleia-neon", "frames": 4, "tipo": "salto", "knock": 1.0},
 }
+
+
+# 0.9.4: 18 principais (0-17) + 9 extras opcionais (18-26). Extra
+# abre ao vencer o chefe do ato (estrela do chefe > 0), nunca trava
+# a campanha; Defesa da Vila (25) e especial do Ato 6.
+func ato_da_fase(id: int) -> int:
+	if id < 0 or id >= FASES.size(): return 0
+	return int(FASES[id].get("ato_num", id / 3))
+
+func fase_extra(id: int) -> bool:
+	return id >= 18 and id < FASES.size()
+
+func fase_especial(id: int) -> bool:
+	return id >= 0 and id < FASES.size() and bool(FASES[id].get("especial", false))
+
+func fase_desbloqueada(id: int) -> bool:
+	if id < 0 or id >= FASES.size(): return false
+	if fase_extra(id):
+		return estrelas[ato_da_fase(id) * 3 + 2] > 0
+	return id < fases_liberadas
+
+func total_estrelas() -> int:
+	var t := 0
+	for e in estrelas: t += e
+	return t
+
+func proxima_extra_apos(id: int) -> int:
+	for i in range(id + 1, FASES.size()):
+		if fase_extra(i) and fase_desbloqueada(i):
+			return i
+	return -1
 
 func hp_max() -> float: return 120.0 + (nivel - 1) * 14.0 + hp_max_bonus
 func mp_max() -> float: return 60.0 + (nivel - 1) * 6.0
@@ -357,11 +440,11 @@ func carregar_progresso() -> void:
 		pocoes_mana = cfg.get_value("lateral", "pocoes_mana", 2)
 		fases_liberadas = cfg.get_value("lateral", "fases_liberadas", 1)
 		estrelas = cfg.get_value("lateral", "estrelas", [0, 0, 0])
-		# save antigo (0.7.1: 3; 0.8: 12; 0.8.8: 15) -> 18 espacos;
-		# ato completo abre o seguinte. Quem completou a 5-3 ja entra
-		# com a 6-1 desbloqueada e selo nela, sem perder nada.
-		while estrelas.size() < 18: estrelas.append(0)
-		estrelas = estrelas.slice(0, 18)
+		# save antigo (0.7.1: 3; 0.8: 12; 0.8.8: 15; 0.9.3: 18) -> 27
+		# espacos (18 principais + 9 extras 0.9.4); ato completo abre o
+		# seguinte e a extra do ato, sem perder nada.
+		while estrelas.size() < 27: estrelas.append(0)
+		estrelas = estrelas.slice(0, 27)
 		fases_liberadas = clampi(fases_liberadas, 1, 18)
 		if estrelas[2] > 0: fases_liberadas = maxi(fases_liberadas, 4)
 		if estrelas[5] > 0: fases_liberadas = maxi(fases_liberadas, 7)
@@ -373,7 +456,7 @@ func carregar_progresso() -> void:
 
 func novo_jogo() -> void:
 	nivel = 1; xp = 0; moedas = 60; ataque_bonus = 0; hp_max_bonus = 0
-	pocoes_vida = 3; pocoes_mana = 2; fases_liberadas = 1; estrelas = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+	pocoes_vida = 3; pocoes_mana = 2; fases_liberadas = 1; estrelas = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 	confirmar_novo = false
 	hp = hp_max(); mp = mp_max()
 	salvar_progresso()
@@ -746,7 +829,7 @@ func _input(event: InputEvent) -> void:
 				for i in 10:
 					if rect_ajuste_item(i, tela_m).has_point(p_m): ajustes_i = i
 			"fases":
-				for i in 18:
+				for i in 27:
 					if rect_fase_card(i, tela_m).has_point(p_m): fases_i = i
 			"pausa":
 				for i in 4:
@@ -778,8 +861,8 @@ func toque_pressionado(p: Vector2, indice: int) -> void:
 		"fases":
 			if rect_fases_voltar(tela).grow(10).has_point(p):
 				entrar_vila(); sfx("clique"); return
-			for i in 18:
-				if rect_fase_card(i, tela).grow(8).has_point(p):
+			for i in 27:
+				if rect_fase_card(i, tela).grow(6).has_point(p):
 					fases_i = i; escolher_fase(); return
 		"pausa":
 			var itens := ["Continuar", "Controles", "Ajustes", "Salvar e sair"]
@@ -854,10 +937,10 @@ func tecla_pressionada(event: InputEventKey) -> void:
 			elif k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: escolher_ajuste(0)
 			elif k == KEY_ESCAPE: voltar_ajustes()
 		"fases":
-			if k in [KEY_LEFT, KEY_A]: fases_i = maxi(0, fases_i - 3)
-			elif k in [KEY_RIGHT, KEY_D]: fases_i = mini(17, fases_i + 3)
-			elif k in [KEY_UP, KEY_W]: fases_i = maxi(0, fases_i - 1)
-			elif k in [KEY_DOWN, KEY_S]: fases_i = mini(17, fases_i + 1)
+			if k in [KEY_LEFT, KEY_A]: mover_foco_fases(-1, 0)
+			elif k in [KEY_RIGHT, KEY_D]: mover_foco_fases(1, 0)
+			elif k in [KEY_UP, KEY_W]: mover_foco_fases(0, -1)
+			elif k in [KEY_DOWN, KEY_S]: mover_foco_fases(0, 1)
 			elif k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: escolher_fase()
 			elif k == KEY_ESCAPE: entrar_vila()
 		"pausa":
@@ -1041,7 +1124,7 @@ func escolher_vila() -> void:
 		0:
 			estado = "fases"
 			var prox_v := proxima_fase_jogavel()
-			fases_i = prox_v if prox_v >= 0 else mini(fases_liberadas - 1, 14)
+			fases_i = prox_v if prox_v >= 0 else mini(fases_liberadas - 1, 17)
 		1:
 			if tem_save and tem_progresso():
 				confirmar_novo = true
@@ -1104,19 +1187,51 @@ func escolher_loja() -> void:
 	salvar_progresso()
 
 # ---------- selecao de fases ----------
-func rect_fase_card(i: int, tela: Vector2) -> Rect2:
-	# 6 colunas (Atos 1-6), 3 fases empilhadas por ato, 18 cards;
-	# margem/vao menores p/ continuar legivel em 2220x1080
-	var margem := 32.0
+func pos_grade_fase(i: int) -> Vector2i:
+	# grade da selecao: coluna = ato, linhas 0-2 principais, 3-4 extras
+	if not fase_extra(i):
+		return Vector2i(i / 3, i % 3)
+	var linha := 3
+	for j in range(18, i):
+		if ato_da_fase(j) == ato_da_fase(i):
+			linha += 1
+	# Defesa da Vila (especial) fecha a coluna do Ato 6, sob o Terraco
+	if fase_especial(i):
+		linha = 4
+	elif i == 26:
+		linha = 3
+	return Vector2i(ato_da_fase(i), linha)
+
+func fase_na_grade(col: int, linha: int) -> int:
+	for i in FASES.size():
+		if pos_grade_fase(i) == Vector2i(col, linha):
+			return i
+	return -1
+
+func mover_foco_fases(dc: int, dl: int) -> void:
+	var pos_g := pos_grade_fase(fases_i)
+	for passo in range(1, 7):
+		var alvo := fase_na_grade(pos_g.x + dc * passo, pos_g.y + dl * passo)
+		if alvo >= 0:
+			fases_i = alvo
+			return
+
+func rect_grade_fase(col: int, linha: int, tela: Vector2) -> Rect2:
+	var margem := 30.0
 	var larg := (tela.x - margem * 2.0 - 5.0 * 12.0) / 6.0
-	var col := i / 3
-	var linha := i % 3
-	var y0 := tela.y * 0.275
-	var alt := (tela.y * 0.665) / 3.0 - 14.0
-	return Rect2(margem + col * (larg + 12.0), y0 + linha * (alt + 14.0), larg, alt)
+	var y0 := tela.y * 0.238
+	var alt := (tela.y * 0.728) / 5.0 - 10.0
+	return Rect2(margem + col * (larg + 12.0), y0 + linha * (alt + 10.0), larg, alt)
+
+func rect_fase_card(i: int, tela: Vector2) -> Rect2:
+	# 6 colunas (Atos 1-6) x 5 linhas (3 principais + ate 2 extras):
+	# 27 cards legiveis em 2400x1080 e 2220x1080
+	var pos_g := pos_grade_fase(i)
+	return rect_grade_fase(pos_g.x, pos_g.y, tela)
 
 func proxima_fase_jogavel() -> int:
-	# primeira fase liberada ainda sem estrela: e a "seguinte" da sequencia
+	# primeira principal liberada ainda sem estrela (extras fora da
+	# sequencia da campanha: nao viram selo PRÓXIMA nem travam nada)
 	for i in 18:
 		if i < fases_liberadas and estrelas[i] == 0:
 			return i
@@ -1127,8 +1242,11 @@ func rect_fases_voltar(tela: Vector2) -> Rect2:
 
 func escolher_fase() -> void:
 	sfx("clique")
-	if fases_i >= fases_liberadas:
-		mostrar_aviso("Fase travada. Vença a anterior para abrir.")
+	if not fase_desbloqueada(fases_i):
+		if fase_extra(fases_i):
+			mostrar_aviso("EXTRA TRAVADA. VENÇA O CHEFE DO ATO " + str(ato_da_fase(fases_i) + 1) + " PARA ABRIR.")
+		else:
+			mostrar_aviso("Fase travada. Vença a anterior para abrir.")
 		sfx("fenda-negada")
 		return
 	iniciar_fase(fases_i)
@@ -1296,6 +1414,98 @@ func iniciar_fase(id: int) -> void:
 			objetivo = "GUARDIÃO: O RELÓGIO COSTURA PASSADO E FUTURO. PROVE QUE ENTENDE."
 			ondas = [{"x": 750.0, "lista": [["automato", "luz"], ["temponauta", "cinzas"], ["drone", "luz"]]}] # apoio antes do chefe, sem slime na luta do Guardiao
 			criar_chefe("guardiao")
+		18: # EXTRA Ato 1 - Floresta das Lanternas
+			objetivo = "EXTRA: PROTEJA AS LANTERNAS. DERROTE AS ONDAS E ALCANCE O PORTAL"
+			ondas = [
+				{"x": 900.0, "lista": [["saqueador", "luz"], ["arqueiro", "luz"], ["geleia", "luz"], ["geleia", "cinzas"]]},
+				{"x": 2100.0, "lista": [["lobo", "luz"], ["planta", "luz"], ["aparicao", "cinzas"], ["geleia", "luz"]]},
+				{"x": 3300.0, "lista": [["saqueador", "luz"], ["saqueador", "cinzas"], ["fogo", "cinzas"], ["arqueiro", "luz"]]},
+				{"x": 4000.0, "lista": [["lobo", "cinzas"], ["aparicao", "cinzas"], ["planta", "cinzas"], ["geleia", "cinzas"], ["geleia", "luz"]]},
+				{"x": 4600.0, "lista": [["arqueiro", "cinzas"], ["lobo", "luz"], ["fogo", "cinzas"], ["saqueador", "luz"]]},
+				{"x": 5150.0, "lista": [["gargula", "cinzas"], ["arqueiro", "luz"], ["geleia", "cinzas"], ["geleia", "luz"]]},
+			]
+		19: # EXTRA Ato 2 - Torre da Cachoeira
+			objetivo = "EXTRA: SUBA À TORRE DA CACHOEIRA E ALCANCE O PORTAL"
+			ondas = [
+				{"x": 900.0, "lista": [["lobo", "luz"], ["arqueiro", "luz"], ["geleia", "cinzas"], ["geleia", "luz"]]},
+				{"x": 2200.0, "lista": [["lobo", "luz"], ["lobo", "cinzas"], ["aparicao", "cinzas"], ["fogo", "cinzas"]]},
+				{"x": 3400.0, "lista": [["arqueiro", "luz"], ["gargula", "cinzas"], ["geleia", "luz"], ["geleia", "cinzas"]]},
+				{"x": 4150.0, "lista": [["aparicao", "cinzas"], ["fogo", "cinzas"], ["lobo", "luz"], ["arqueiro", "cinzas"]]},
+				{"x": 4800.0, "lista": [["gargula", "cinzas"], ["lobo", "luz"], ["lobo", "luz"], ["geleia", "cinzas"]]},
+				{"x": 5350.0, "lista": [["pedra", "luz"], ["gargula", "cinzas"], ["arqueiro", "luz"], ["geleia", "luz"]]},
+			]
+		20: # EXTRA Ato 3 - Portao Selado (porta e cenario; portal e o dele)
+			objetivo = "EXTRA: O PORTÃO NÃO ABRE. LIMPE A CLAREIRA E ALCANCE O PORTAL"
+			ondas = [
+				{"x": 900.0, "lista": [["saqueador", "luz"], ["escaravelho", "luz"], ["aparicao", "cinzas"], ["geleia", "luz"]]},
+				{"x": 2200.0, "lista": [["pedra", "luz"], ["fogo", "cinzas"], ["arqueiro", "luz"], ["geleia", "cinzas"]]},
+				{"x": 3400.0, "lista": [["saqueador", "cinzas"], ["planta", "cinzas"], ["gargula", "cinzas"], ["geleia", "luz"], ["geleia", "luz"]]},
+				{"x": 4150.0, "lista": [["pedra", "cinzas"], ["aparicao", "cinzas"], ["saqueador", "luz"], ["fogo", "cinzas"]]},
+				{"x": 4800.0, "lista": [["gargula", "luz"], ["escaravelho", "luz"], ["aparicao", "cinzas"], ["geleia", "cinzas"]]},
+				{"x": 5350.0, "lista": [["pedra", "luz"], ["gargula", "cinzas"], ["aparicao", "cinzas"], ["geleia", "luz"]]},
+			]
+		21: # EXTRA Ato 3 - Terraco das Ruinas
+			objetivo = "EXTRA: ATRAVESSE O TERRAÇO SOB A FENDA DE RELÂMPAGO"
+			ondas = [
+				{"x": 900.0, "lista": [["saqueador", "luz"], ["aparicao", "cinzas"], ["fogo", "cinzas"], ["geleia", "luz"]]},
+				{"x": 2300.0, "lista": [["pedra", "luz"], ["gargula", "cinzas"], ["arqueiro", "luz"], ["geleia", "cinzas"]]},
+				{"x": 3600.0, "lista": [["aparicao", "cinzas"], ["aparicao", "luz"], ["fogo", "cinzas"], ["saqueador", "cinzas"], ["geleia", "luz"]]},
+				{"x": 4350.0, "lista": [["pedra", "cinzas"], ["gargula", "luz"], ["fogo", "cinzas"], ["geleia", "cinzas"]]},
+				{"x": 5000.0, "lista": [["gargula", "cinzas"], ["pedra", "luz"], ["aparicao", "cinzas"], ["geleia", "luz"]]},
+				{"x": 5550.0, "lista": [["pedra", "luz"], ["gargula", "cinzas"], ["fogo", "cinzas"], ["geleia", "cinzas"], ["geleia", "luz"]]},
+			]
+		22: # EXTRA Ato 4 - Lago do Santuario (bau da ilha e so cenario)
+			objetivo = "EXTRA: GUARDE A MARGEM DO SANTUÁRIO E ALCANCE O PORTAL"
+			ondas = [
+				{"x": 900.0, "lista": [["geleia", "luz"], ["geleia", "luz"], ["arqueiro", "luz"], ["fogo", "cinzas"]]},
+				{"x": 2200.0, "lista": [["arqueiro", "luz"], ["aparicao", "cinzas"], ["fogo", "cinzas"], ["geleia", "cinzas"]]},
+				{"x": 3400.0, "lista": [["escaravelho", "luz"], ["arqueiro", "cinzas"], ["aparicao", "cinzas"], ["geleia", "luz"], ["geleia", "luz"]]},
+				{"x": 4150.0, "lista": [["fogo", "cinzas"], ["aparicao", "luz"], ["arqueiro", "luz"], ["geleia", "cinzas"]]},
+				{"x": 4800.0, "lista": [["aparicao", "cinzas"], ["fogo", "cinzas"], ["escaravelho", "luz"], ["geleia", "luz"]]},
+				{"x": 5350.0, "lista": [["gargula", "cinzas"], ["fogo", "cinzas"], ["arqueiro", "luz"], ["geleia", "cinzas"], ["geleia", "luz"]]},
+			]
+		23: # EXTRA Ato 4 - Desfiladeiro do Sol
+			objetivo = "EXTRA: CRUZE O DESFILADEIRO DO SOL E ALCANCE O PORTAL"
+			ondas = [
+				{"x": 900.0, "lista": [["escaravelho", "luz"], ["saqueador", "luz"], ["planta", "cinzas"], ["geleia", "luz"]]},
+				{"x": 2300.0, "lista": [["escaravelho", "luz"], ["escaravelho", "cinzas"], ["aparicao", "cinzas"], ["geleia", "luz"], ["geleia", "cinzas"]]},
+				{"x": 3600.0, "lista": [["saqueador", "luz"], ["saqueador", "cinzas"], ["planta", "cinzas"], ["aparicao", "cinzas"]]},
+				{"x": 4350.0, "lista": [["escaravelho", "luz"], ["planta", "luz"], ["aparicao", "cinzas"], ["geleia", "cinzas"]]},
+				{"x": 5000.0, "lista": [["saqueador", "cinzas"], ["escaravelho", "luz"], ["aparicao", "cinzas"], ["planta", "cinzas"]]},
+				{"x": 5550.0, "lista": [["pedra", "luz"], ["escaravelho", "luz"], ["planta", "cinzas"], ["geleia", "luz"], ["geleia", "cinzas"]]},
+			]
+		24: # EXTRA Ato 5 - Escadaria Real (escadaria e fundo; portal lateral)
+			objetivo = "EXTRA: SEGURE O SALÃO DA ESCADARIA REAL E ALCANCE O PORTAL"
+			ondas = [
+				{"x": 900.0, "lista": [["guarda_lanca", "luz"], ["mago_palacio", "luz"], ["geleia", "luz"], ["geleia", "cinzas"]]},
+				{"x": 2300.0, "lista": [["guarda_lanca", "luz"], ["guarda_lanca", "cinzas"], ["mago_palacio", "cinzas"], ["geleia", "luz"]]},
+				{"x": 3600.0, "lista": [["guarda_elite", "luz"], ["mago_palacio", "luz"], ["geleia", "cinzas"], ["geleia", "luz"]]},
+				{"x": 4350.0, "lista": [["guarda_lanca", "cinzas"], ["mago_palacio", "cinzas"], ["guarda_lanca", "luz"], ["geleia", "cinzas"]]},
+				{"x": 5000.0, "lista": [["guarda_elite", "cinzas"], ["guarda_lanca", "luz"], ["mago_palacio", "luz"], ["geleia", "luz"]]},
+				{"x": 5550.0, "lista": [["guarda_elite", "luz"], ["mago_palacio", "cinzas"], ["guarda_lanca", "cinzas"], ["geleia", "luz"], ["geleia", "cinzas"]]},
+			]
+		25: # ESPECIAL - Defesa da Vila (invasores de varios atos)
+			objetivo = "ESPECIAL: DEFENDA A PRAÇA! NENHUM INVASOR FICA NA VILA"
+			ondas = [
+				{"x": 900.0, "lista": [["saqueador", "luz"], ["lobo", "luz"], ["geleia", "luz"], ["geleia_neon", "cinzas"]]},
+				{"x": 2200.0, "lista": [["aparicao", "cinzas"], ["guarda_lanca", "luz"], ["geleia", "cinzas"], ["geleia_neon", "luz"]]},
+				{"x": 3400.0, "lista": [["automato", "luz"], ["mago_palacio", "cinzas"], ["lobo", "cinzas"], ["geleia_neon", "cinzas"]]},
+				{"x": 4250.0, "lista": [["drone", "cinzas"], ["guarda_lanca", "cinzas"], ["aparicao", "luz"], ["geleia", "luz"], ["geleia_neon", "luz"]]},
+				{"x": 5000.0, "lista": [["automato", "cinzas"], ["saqueador", "cinzas"], ["mago_palacio", "luz"], ["geleia_neon", "cinzas"]]},
+				{"x": 5650.0, "lista": [["guarda_elite", "luz"], ["automato", "cinzas"], ["drone", "luz"], ["geleia_neon", "luz"], ["geleia", "cinzas"]]},
+			]
+		26: # EXTRA Ato 6 - Terraco dos Portais (desenhados = cenario)
+			objetivo = "EXTRA: SÓ O PORTAL DA BÚSSOLA LEVA PARA CASA. LIMPE O TERRAÇO"
+			ondas = [
+				{"x": 900.0, "lista": [["automato", "luz"], ["drone", "luz"], ["geleia_neon", "luz"], ["geleia_neon", "cinzas"]]},
+				{"x": 2200.0, "lista": [["temponauta", "luz"], ["automato", "cinzas"], ["drone", "cinzas"], ["geleia_neon", "luz"]]},
+				{"x": 3400.0, "lista": [["automato", "luz"], ["temponauta", "cinzas"], ["drone", "luz"], ["geleia_neon", "cinzas"], ["geleia_neon", "luz"]]},
+				{"x": 4250.0, "lista": [["drone", "cinzas"], ["automato", "cinzas"], ["temponauta", "luz"], ["geleia_neon", "cinzas"]]},
+				{"x": 5000.0, "lista": [["temponauta", "cinzas"], ["automato", "luz"], ["drone", "luz"], ["geleia_neon", "luz"]]},
+				{"x": 5650.0, "lista": [["automato", "luz"], ["automato", "cinzas"], ["temponauta", "cinzas"], ["geleia_neon", "cinzas"], ["geleia_neon", "luz"]]},
+			]
+	if fase_extra(id):
+		mostrar_aviso(str(FASES[id].get("intro", "")))
 	tocar_musica(FASES[id].musica)
 
 func criar_chefe(tipo: String) -> void:
@@ -1791,7 +2001,7 @@ func fator_hp_inimigo(tipo: String) -> float:
 	# que ja tinha o mult da fase; elites/brutamontes +80% a +110%.
 	# Comum fraco cai em 1 combo completo no ato dele; saqueador/lobo
 	# pedem combo + habilidade, sem virar esponja de 3 combos.
-	var ato := clampi(fase_id / 3, 0, 5) if fase_id >= 0 else 0
+	var ato := ato_da_fase(fase_id) if fase_id >= 0 else 0
 	if tipo in ["pedra", "gargula", "planta", "guarda_elite", "automato"]:
 		return [1.8, 1.9, 2.0, 2.1, 2.25, 2.4][ato]
 	return [1.5, 1.65, 1.8, 2.0, 2.15, 2.3][ato]
@@ -1891,7 +2101,9 @@ func tempo_estrela_fase(id: int) -> float:
 	# 3a estrela recalibrada p/ a duracao nova (mais HP + mais ondas):
 	# normal 4:30 a 6:45 por ato, chefe 5:00 a 6:30; estrela ja ganha
 	# nunca cai (concluir usa maxi sobre o save)
-	var ato := clampi(id / 3, 0, 5)
+	var ato := ato_da_fase(id)
+	if fase_extra(id):
+		return 315.0 + ato * 45.0 # extra: 6 ondas, tempo folgado
 	if id % 3 == 2:
 		return 300.0 + ato * 30.0
 	return 270.0 + ato * 45.0
@@ -1904,9 +2116,10 @@ func concluir_fase() -> void:
 	if hp > hp_max() * 0.55: est += 1
 	if fase_tempo < tempo_estrela_fase(fase_id): est += 1
 	estrelas[fase_id] = maxi(estrelas[fase_id], est)
-	fases_liberadas = maxi(fases_liberadas, mini(18, fase_id + 2))
+	if not fase_extra(fase_id):
+		fases_liberadas = maxi(fases_liberadas, mini(18, fase_id + 2))
 	# recompensa do portal (sem bau): bonus cresce por ato
-	var bonus := 70 + (fase_id / 3) * 55 # bonus do portal acompanha a fase mais longa
+	var bonus := 70 + ato_da_fase(fase_id) * 55 + (45 if fase_extra(fase_id) else 0) # extra paga um pouco mais
 	moedas += bonus
 	fase_moedas += bonus
 	resultado = {"vitoria": true, "estrelas": est, "tempo": fase_tempo, "moedas": fase_moedas, "fase": fase_id, "bonus": bonus, "final": fase_id == 17}
@@ -1920,9 +2133,15 @@ func concluir_fase() -> void:
 	sfx("fenda", 0.9)
 
 func resultado_itens() -> Array:
-	# vitoria com fase seguinte: PROXIMA FASE em destaque, sem cacar card
-	if resultado.get("vitoria", false) and int(resultado.get("fase", 17)) < 17:
+	# vitoria com fase seguinte: PROXIMA FASE em destaque, sem cacar
+	# card. Extra: proxima extra desbloqueada; sem ela, Fases/Vila.
+	var f_res := int(resultado.get("fase", 17))
+	if resultado.get("vitoria", false) and f_res < 17:
 		return ["Próxima fase", "Fases", "Voltar à vila"]
+	if resultado.get("vitoria", false) and fase_extra(f_res) and proxima_extra_apos(f_res) >= 0:
+		return ["Próxima fase", "Fases", "Voltar à vila"]
+	if resultado.get("vitoria", false) and fase_extra(f_res):
+		return ["Fases", "Voltar à vila"]
 	return ["Voltar à vila", "Fases"]
 
 func escolher_resultado(i: int) -> void:
@@ -1932,7 +2151,8 @@ func escolher_resultado(i: int) -> void:
 		return
 	match itens[i]:
 		"Próxima fase":
-			iniciar_fase(int(resultado.get("fase", 0)) + 1)
+			var f_atual := int(resultado.get("fase", 0))
+			iniciar_fase(proxima_extra_apos(f_atual) if fase_extra(f_atual) else f_atual + 1)
 		"Fases":
 			estado = "fases"
 			var prox := proxima_fase_jogavel()
@@ -2049,6 +2269,19 @@ func criar_camadas_shader() -> void:
 	mat_frente_shader.set_shader_parameter("manter_cor", 1.0)
 	mat_frente_shader.set_shader_parameter("tint_forca", 0.22)
 	mat_frente_shader.set_shader_parameter("alpha_max", 0.96)
+	mat_frente_shader.set_shader_parameter("cinzas_escurecer", 0.22)
+	mat_chao_shader.set_shader_parameter("cinzas_escurecer", 0.04)
+	# 0.9.3: nevoa indigo de fundo das Cinzas (layer -1, sobre chao e
+	# particulas, atras dos personagens): empurra o cenario p/ tras.
+	# A faixa da frente e a camada_nevoa_fase (layer 1, leve nos pes).
+	var nevf := _criar_rect_shader(-1, "res://assets/ui/shader-nevoa.png")
+	camada_nevoa_fundo = nevf[0]
+	mat_nevoa_fundo = nevf[1]
+	mat_nevoa_fundo.set_shader_parameter("repeticoes_x", 1.6)
+	mat_nevoa_fundo.set_shader_parameter("velocidade", 0.002)
+	mat_nevoa_fundo.set_shader_parameter("alpha_max", 0.0)
+	mat_nevoa_fundo.set_shader_parameter("cor", Color(0.36, 0.53, 0.85, 0.34))
+	camada_nevoa_fundo.visible = false
 	atualizar_camadas_shader()
 
 func aplicar_fundo_animado(mat: ShaderMaterial, nome: String, tam: Vector2) -> void:
@@ -2091,9 +2324,10 @@ func configurar_particulas_fundo(tipo: String, tela: Vector2) -> void:
 	var p := particulas_fundo
 	p.position = tela / 2.0
 	p.emission_rect_extents = tela / 2.0
-	if tipo == particulas_tipo_atual:
+	var chave_tipo := tipo + ("_cinzas" if plano_cinzas else "_luz")
+	if chave_tipo == particulas_tipo_atual:
 		return
-	particulas_tipo_atual = tipo
+	particulas_tipo_atual = chave_tipo
 	p.emitting = tipo != ""
 	p.amount = 45
 	p.lifetime = 7.0
@@ -2151,6 +2385,20 @@ func configurar_particulas_fundo(tipo: String, tela: Vector2) -> void:
 			p.initial_velocity_min = 24.0; p.initial_velocity_max = 44.0
 			p.scale_amount_min = 0.28; p.scale_amount_max = 0.75
 			p.color = Color(0.82, 0.68, 1.0, 0.30)
+	# 0.9.3: nas Cinzas a poeira ambiente vira marfim/ambar esparsa
+	# (clima gotico aprovado); chuva/neve/areia mantem o carater
+	if plano_cinzas and tipo in ["vagalume_roxo", "polen", "neon"]:
+		p.amount = mini(p.amount, 40)
+		p.color = Color(0.93, 0.88, 0.76, 0.52)
+	elif plano_cinzas and tipo == "nevoa":
+		p.color = Color(0.45, 0.60, 0.90, 0.05)
+
+func forca_atmosfera_alvo() -> float:
+	# clima gotico so nas Cinzas em fase: cheia nos atos 1-5, 0.9 na
+	# Cidade das Fendas p/ o neon continuar legivel, 0 na Luz/vila
+	if estado not in ["jogo", "pausa"] or not plano_cinzas:
+		return 0.0
+	return 0.9 if nome_fundo_atual().begins_with("fundo-futuro") or nome_fundo_atual().begins_with("fundo-extra-portais") else 1.0
 
 func atualizar_camadas_shader() -> void:
 	if camada_fundo_vila == null:
@@ -2162,6 +2410,8 @@ func atualizar_camadas_shader() -> void:
 	camada_fundo_fase.visible = na_fase
 	camada_chao_shader.visible = na_fase
 	camada_nevoa_fase.visible = na_fase
+	if camada_nevoa_fundo != null:
+		camada_nevoa_fundo.visible = na_fase and atmosfera_forca > 0.01
 	camada_frente_shader.visible = na_fase
 	camada_particulas_fundo.visible = na_vila or na_fase
 	if petalas_vila != null:
@@ -2202,7 +2452,7 @@ func atualizar_camadas_shader() -> void:
 				Vector2(tex_fundo.get_width(), tex_fundo.get_height()))
 			configurar_particulas_fundo(
 				str(FUNDOS_ANIMADOS.get(nome, {}).get("particulas", "")), tela)
-		if particulas_tipo_atual != "fumaca":
+		if not particulas_tipo_atual.begins_with("fumaca"):
 			particulas_fundo.position = tela / 2.0
 			particulas_fundo.emission_rect_extents = tela / 2.0
 		var r := rect_fundo(tela)
@@ -2220,22 +2470,47 @@ func atualizar_camadas_shader() -> void:
 			rect_chao_shader.texture = tex("res://assets/ui/chao/" + nome_chao + ".png")
 		var altura_chao := tela.y - (tela_y(0.0, tela) - 84.0) + 6.0
 		rect_chao_shader.offset_top = -altura_chao
+		# Cenas extras ja tem piso desenhado: tile derivado translucido
+		# onde ele brigaria com a arte (lagoa/margem/areia do canion),
+		# para o piso original continuar visivel sob os pes
+		var alpha_chao := 1.0
+		if nome.contains("extra-torre"):
+			alpha_chao = 0.55
+		elif nome.contains("extra-lago"):
+			alpha_chao = 0.78
+		elif nome.contains("extra-desfiladeiro"):
+			alpha_chao = 0.68
+		mat_chao_shader.set_shader_parameter("alpha_max", alpha_chao)
 		var tile_w := 2048.0 * altura_chao / 576.0
 		mat_chao_shader.set_shader_parameter("repeticoes_x", tela.x / tile_w)
 		mat_chao_shader.set_shader_parameter("offset_x", camera_x / tile_w)
-		# parallax amarrado ao deslocamento real da camera/mundo
+		# 0.9.3: grade gotico das Cinzas (forca interpolada na troca
+		# de plano) no fundo HD, chao e primeiro plano; personagens,
+		# portal, HUD e botoes fora do grade, cores intactas
+		mat_fundo_fase.set_shader_parameter("cinzas_forca", atmosfera_forca)
+		mat_chao_shader.set_shader_parameter("cinzas_forca", atmosfera_forca)
+		mat_frente_shader.set_shader_parameter("cinzas_forca", atmosfera_forca)
+		if mat_nevoa_fundo != null:
+			mat_nevoa_fundo.set_shader_parameter("offset_x", camera_x * 0.12 / 900.0)
+			mat_nevoa_fundo.set_shader_parameter("alpha_max", 0.95 * atmosfera_forca)
+		# parallax amarrado ao deslocamento real da camera/mundo;
+		# faixa de nevoa da frente: dourada leve na Luz, indigo nas
+		# Cinzas conforme a forca (sem lavar pes/HUD/botoes)
 		mat_nevoa_fase.set_shader_parameter("offset_x", camera_x * 0.22 / 900.0)
-		mat_nevoa_fase.set_shader_parameter("alpha_max", 0.85 if plano_cinzas else 0.4)
+		mat_nevoa_fase.set_shader_parameter("alpha_max", lerpf(0.4, 0.8, atmosfera_forca))
 		mat_nevoa_fase.set_shader_parameter("cor",
-			Color(0.72, 0.62, 1.0, 0.30) if plano_cinzas else Color(1.0, 0.90, 0.66, 0.12))
+			Color(1.0, 0.90, 0.66, 0.12).lerp(Color(0.42, 0.60, 0.90, 0.20), atmosfera_forca))
 		mat_frente_shader.set_shader_parameter("repeticoes_x", tela.x / 768.0)
 		mat_frente_shader.set_shader_parameter("offset_x", camera_x * 1.16 / 768.0)
 		var borda: Color = paleta_chao()[3] if not plano_cinzas and not nome.contains("deserto") else paleta_chao()[2]
 		if nome.begins_with("fundo-palacio"):
 			borda = Color(0.62, 0.55, 0.78) if plano_cinzas else Color(0.92, 0.88, 0.80)
-		elif nome.begins_with("fundo-futuro"):
+		elif nome.begins_with("fundo-futuro") or nome.begins_with("fundo-extra-portais"):
 			borda = Color(0.55, 0.48, 0.85) if plano_cinzas else Color(0.72, 0.78, 0.92)
-		mat_frente_shader.set_shader_parameter("tint_forca", (0.4 if plano_cinzas else 0.16) if nome.begins_with("fundo-palacio") else ((0.45 if plano_cinzas else 0.18) if nome.begins_with("fundo-futuro") else (0.6 if plano_cinzas else 0.22)))
+		if atmosfera_forca > 0.01:
+			borda = borda.lerp(Color(0.30, 0.46, 0.74), atmosfera_forca * 0.7)
+		mat_frente_shader.set_shader_parameter("alpha_max", 0.32 if nome.begins_with("fundo-extra") else 0.96) # cena extra ja tem piso: frente leve
+		mat_frente_shader.set_shader_parameter("tint_forca", (0.4 if plano_cinzas else 0.16) if nome.begins_with("fundo-palacio") or nome.contains("extra-palacio") else ((0.45 if plano_cinzas else 0.18) if nome.begins_with("fundo-futuro") or nome.begins_with("fundo-extra-portais") else (0.6 if plano_cinzas else 0.22)))
 		mat_frente_shader.set_shader_parameter("cor", Color(
 			clampf(borda.r * 0.95 + 0.10, 0.0, 1.0),
 			clampf(borda.g * 0.90 + 0.10, 0.0, 1.0),
@@ -2243,6 +2518,11 @@ func atualizar_camadas_shader() -> void:
 
 func _process(delta: float) -> void:
 	tempo += delta
+	# clima das Cinzas entra/sai interpolado, chegando perto do alvo
+	# no pico do brilho da bussola (fenda 0.72s, pico ~0.36s)
+	atmosfera_alvo = forca_atmosfera_alvo()
+	atmosfera_forca = move_toward(atmosfera_forca, atmosfera_alvo,
+		delta * (3.2 if fenda_fx_t >= 0.0 else 2.2))
 	atualizar_camadas_shader()
 	if aviso_t > 0.0:
 		aviso_t -= delta
@@ -2788,6 +3068,24 @@ const CHAO := {
 	"fundo-palacio-trono-cinzas": [0.680, 0.920],
 	"fundo-futuro-luz": [0.735, 0.925],
 	"fundo-futuro-cinzas": [0.735, 0.925],
+	"fundo-extra-lanternas-luz": [0.795, 0.925],
+	"fundo-extra-lanternas-cinzas": [0.795, 0.925],
+	"fundo-extra-torre-luz": [0.86, 0.96],
+	"fundo-extra-torre-cinzas": [0.86, 0.96],
+	"fundo-extra-portao-luz": [0.73, 0.90],
+	"fundo-extra-portao-cinzas": [0.73, 0.90],
+	"fundo-extra-terraco-luz": [0.745, 0.895],
+	"fundo-extra-terraco-cinzas": [0.745, 0.895],
+	"fundo-extra-lago-luz": [0.855, 0.96],
+	"fundo-extra-lago-cinzas": [0.855, 0.96],
+	"fundo-extra-desfiladeiro-luz": [0.64, 0.875],
+	"fundo-extra-desfiladeiro-cinzas": [0.64, 0.875],
+	"fundo-extra-vila-luz": [0.795, 0.945],
+	"fundo-extra-vila-cinzas": [0.795, 0.945],
+	"fundo-extra-portais-luz": [0.73, 0.90],
+	"fundo-extra-portais-cinzas": [0.73, 0.90],
+	"fundo-extra-palacio-luz": [0.80, 0.935],
+	"fundo-extra-palacio-cinzas": [0.80, 0.935],
 }
 
 func nome_fundo_atual() -> String:
@@ -2843,9 +3141,10 @@ func desenhar_cenario(tela: Vector2) -> void:
 	# atualizar_camadas_shader): ceu, sol/lua, torre/cachoeira/porta
 	# uma vez so, nitido em 2560px. Aqui so o veu roxo do chefe Cinzas.
 	var cinzas := plano_cinzas and estado == "jogo"
-	if cinzas and fase_id == 2:
-		draw_rect(Rect2(Vector2.ZERO, Vector2(tela.x, tela.y * 0.55)), Color(0.26, 0.14, 0.50, 0.58))
-		draw_rect(Rect2(Vector2(0, tela.y * 0.55), Vector2(tela.x, tela.y * 0.45)), Color(0.30, 0.18, 0.52, 0.40))
+	if cinzas and fase_id == 2 and atmosfera_forca > 0.01:
+		# veu da arena da Vigilia nas Cinzas, agora indigo/abismo
+		draw_rect(Rect2(Vector2.ZERO, Vector2(tela.x, tela.y * 0.55)), Color(0.09, 0.17, 0.37, 0.50 * atmosfera_forca))
+		draw_rect(Rect2(Vector2(0, tela.y * 0.55), Vector2(tela.x, tela.y * 0.45)), Color(0.11, 0.20, 0.40, 0.34 * atmosfera_forca))
 
 func hash01(n: float) -> float:
 	return fposmod(sin(n * 12.9898) * 43758.5453, 1.0)
@@ -2858,15 +3157,15 @@ func paleta_chao() -> Array:
 	if nome.contains("palacio"):
 		# marmore claro + tapete vermelho; Cinzas arroxeia pelo bloco abaixo
 		cores = [Color(0.62, 0.58, 0.52), Color(0.74, 0.70, 0.63), Color(0.86, 0.82, 0.74), Color(0.55, 0.16, 0.18), Color(0.45, 0.42, 0.48)]
-	elif nome.contains("montanha"):
+	elif nome.contains("montanha") or nome.contains("extra-torre"):
 		cores = [Color(0.60, 0.53, 0.40), Color(0.71, 0.64, 0.50), Color(0.82, 0.75, 0.61), Color(0.36, 0.64, 0.32), Color(0.54, 0.55, 0.57)]
-	elif nome.contains("ruinas"):
+	elif nome.contains("ruinas") or nome.contains("extra-terraco") or nome.contains("extra-portao"):
 		cores = [Color(0.40, 0.40, 0.46), Color(0.51, 0.51, 0.57), Color(0.62, 0.62, 0.68), Color(0.33, 0.53, 0.30), Color(0.32, 0.32, 0.38)]
 	elif nome.contains("lago"):
 		cores = [Color(0.64, 0.55, 0.39), Color(0.75, 0.66, 0.48), Color(0.86, 0.77, 0.59), Color(0.38, 0.66, 0.36), Color(0.55, 0.80, 0.90)]
-	elif nome.contains("deserto"):
+	elif nome.contains("deserto") or nome.contains("desfiladeiro"):
 		cores = [Color(0.76, 0.53, 0.29), Color(0.87, 0.65, 0.38), Color(0.95, 0.76, 0.50), Color(0.97, 0.82, 0.57), Color(0.64, 0.42, 0.23)]
-	elif nome.contains("futuro"):
+	elif nome.contains("futuro") or nome.contains("extra-portais"):
 		# pedra cinza-azulada com circuitos: borda roxa, detalhe ciano
 		cores = [Color(0.42, 0.44, 0.52), Color(0.54, 0.56, 0.64), Color(0.68, 0.69, 0.76), Color(0.55, 0.38, 0.85), Color(0.35, 0.80, 0.95)]
 	elif nome.contains("chefe"):
@@ -3351,8 +3650,8 @@ func desenhar_inimigo(e: Dictionary, tela: Vector2) -> void:
 		# nas Cinzas, dourada suave no palacio (fonte/jardim dos vitrais)
 		if e.plano == "cinzas":
 			cor = Color(1.45, 0.42, 2.1, cor.a) # roxa translucida de verdade
-		elif fase_id >= 12:
-			cor = Color(2.4, 1.35, 0.42, cor.a) # dourada/ambar da fonte do palacio
+		elif ato_da_fase(fase_id) == 4:
+			cor = Color(2.4, 1.35, 0.42, cor.a) # dourada so no palacio (Ato 5 + Escadaria Real); extras dos outros atos verde/roxa
 	if e.morto:
 		cor.a = clampf(1.0 - e.t / 0.55, 0.0, 1.0)
 	var altura: float = d.altura * esc_e / squash
@@ -4049,51 +4348,69 @@ func desenhar_estrela(centro: Vector2, raio: float, cheia: bool) -> void:
 
 func desenhar_fases(tela: Vector2) -> void:
 	desenhar_fundo_cover("res://assets/ui/vila-nova/fundo-vila-nova.webp", tela, 0.62)
-	desenhar_texto_ui("ESCOLHA A FASE", Vector2(tela.x / 2.0, tela.y * 0.105), 62, Color(1, 0.9, 0.6))
-	# dica so da plataforma atual (nada de "Esc" no Android)
+	desenhar_texto_ui("ESCOLHA A FASE", Vector2(tela.x / 2.0, tela.y * 0.072), 56, Color(1, 0.9, 0.6))
 	var dica := "Toque numa fase para jogar" if (usar_touch or OS.has_feature("android") or OS.has_feature("ios")) else "Setas ou WASD para escolher - Enter joga - Esc volta à vila"
-	desenhar_texto_ui(dica, Vector2(tela.x / 2.0, tela.y * 0.105 + 52), 31, Color(1, 0.96, 0.86))
+	desenhar_texto_ui(dica, Vector2(tela.x / 2.0, tela.y * 0.072 + 46), 28, Color(1, 0.96, 0.86))
+	desenhar_texto_ui("18 principais + 9 extras - extra abre ao vencer o chefe do ato", Vector2(tela.x / 2.0, tela.y * 0.072 + 84), 26, Color(0.62, 0.95, 0.9))
 	desenhar_botao_menu("Voltar", rect_fases_voltar(tela), false)
+	desenhar_estrela(Vector2(tela.x - 268, tela.y * 0.072 - 16), 21, true)
+	desenhar_texto_ui(str(total_estrelas()) + "/81", Vector2(tela.x - 150, tela.y * 0.072), 38, Color(1, 0.92, 0.62))
 	var atos := ["ATO 1\nFloresta dos Sinos", "ATO 2\nMontanha do Norte", "ATO 3\nRuínas do Véu", "ATO 4\nLago e Deserto", "ATO 5\nPalácio de Aethel", "ATO 6\nCidade das Fendas"]
-	var curtos := ["1-1 Clareira", "1-2 Trilha", "1-3 Vigília", "2-1 Torre", "2-2 Cachoeira", "2-3 Gárgula", "3-1 Pátio", "3-2 Escadaria", "3-3 Soldado", "4-1 Lago", "4-2 Deserto", "4-3 Malakhor", "5-1 Salão", "5-2 Vitrais", "5-3 Rurik", "6-1 Ruínas", "6-2 Torres", "6-3 Relógio"]
+	var numeros := ["1-1", "1-2", "1-3", "2-1", "2-2", "2-3", "3-1", "3-2", "3-3", "4-1", "4-2", "4-3", "5-1", "5-2", "5-3", "6-1", "6-2", "6-3", "EXTRA", "EXTRA", "EXTRA", "EXTRA", "EXTRA", "EXTRA", "EXTRA", "ESPECIAL", "EXTRA"]
+	var nomes := ["Clareira", "Trilha", "Vigília", "Torre", "Cachoeira", "Gárgula", "Pátio", "Escadaria", "Soldado", "Lago", "Deserto", "Malakhor", "Salão", "Vitrais", "Rurik", "Ruínas", "Torres", "Relógio", "Lanternas", "Torre Cachoeira", "Portão Selado", "Terraço Ruínas", "Lago Santuário", "Desfiladeiro", "Escadaria Real", "Defesa da Vila", "Terraço Portais"]
 	for col in 6:
-		var r0 := rect_fase_card(col * 3, tela)
+		var r0 := rect_grade_fase(col, 0, tela)
 		var cx := r0.position.x + r0.size.x / 2.0
 		var ato_aberto := col == 0 or fases_liberadas > col * 3
 		var linhas_ato: PackedStringArray = atos[col].split("\n")
-		desenhar_texto_ui(linhas_ato[0], Vector2(cx, tela.y * 0.195), 32, Color(1, 0.9, 0.6) if ato_aberto else Color(0.66, 0.62, 0.7))
-		desenhar_texto_ui(linhas_ato[1].to_upper(), Vector2(cx, tela.y * 0.195 + 38), 21, Color(1, 0.95, 0.8) if ato_aberto else Color(0.6, 0.57, 0.66))
+		desenhar_texto_ui(linhas_ato[0], Vector2(cx, tela.y * 0.190), 30, Color(1, 0.9, 0.6) if ato_aberto else Color(0.66, 0.62, 0.7))
+		desenhar_texto_ui(linhas_ato[1].to_upper(), Vector2(cx, tela.y * 0.190 + 34), 20, Color(1, 0.95, 0.8) if ato_aberto else Color(0.6, 0.57, 0.66), true, r0.size.x - 8.0)
+		for linha in 5:
+			if fase_na_grade(col, linha) < 0:
+				var rv := rect_grade_fase(col, linha, tela)
+				draw_rect(rv, Color(1, 1, 1, 0.10), false, 2.0)
 	var prox_card := proxima_fase_jogavel()
-	for i in 18:
+	for i in 27:
 		var r := rect_fase_card(i, tela)
-		var liberada := i < fases_liberadas
+		var liberada := fase_desbloqueada(i)
+		var extra := fase_extra(i)
+		var especial := fase_especial(i)
 		if i == prox_card:
-			# brilho pulsante + selo: a seguinte da sequencia salta aos olhos
-			# (a sequencia desce a coluna do ato; sem isso ele tocou a 2-1)
 			var pulso_card := 0.5 + 0.5 * sin(tempo * 4.2)
 			desenhar_contorno_arredondado(Rect2(r.position - Vector2(7, 7), r.size + Vector2(14, 14)), Color(1, 0.85, 0.4, 0.55 + 0.4 * pulso_card), 28.0, 5)
 		if i == fases_i:
-			desenhar_contorno_arredondado(Rect2(r.position - Vector2(5, 5), r.size + Vector2(10, 10)), Color(1, 0.82, 0.38, 0.9), 26.0, 4)
+			desenhar_contorno_arredondado(Rect2(r.position - Vector2(5, 5), r.size + Vector2(10, 10)), Color(1, 0.82, 0.38, 0.95), 26.0, 4)
 		desenhar_painel(r, 0.97 if liberada else 0.8)
+		if extra:
+			var cor_extra := Color(0.85, 0.55, 1.0) if especial else Color(0.35, 0.9, 0.85)
+			desenhar_contorno_arredondado(Rect2(r.position + Vector2(5, 5), r.size - Vector2(10, 10)), Color(cor_extra, 0.85 if liberada else 0.45), 20.0, 3)
 		var cx2 := r.position.x + r.size.x / 2.0
-		if true:
-			var partes: PackedStringArray = curtos[i].split(" ")
-			desenhar_texto_ui(partes[0], Vector2(cx2, r.position.y + 56), 38, Color(1, 0.93, 0.72) if liberada else Color(0.68, 0.64, 0.7))
-			desenhar_texto_ui(partes[1].to_upper(), Vector2(cx2, r.position.y + 100), 30, Color(1, 0.95, 0.82) if liberada else Color(0.62, 0.59, 0.68))
-			for st in 3:
-				desenhar_estrela(Vector2(cx2 + (st - 1) * 50.0, r.position.y + r.size.y - 44), 22, st < estrelas[i])
-			if i == prox_card:
-				var selo := Rect2(r.position.x + r.size.x / 2.0 - 85, r.position.y - 21, 170, 40)
-				draw_rect(selo, Color(0.55, 0.36, 0.1, 0.97))
-				draw_rect(selo, Color(1, 0.85, 0.4), false, 3.0)
-				desenhar_texto_ui("PRÓXIMA", Vector2(r.position.x + r.size.x / 2.0, r.position.y + 7), 27, Color(1, 0.95, 0.78))
-			if not liberada:
-				var c := Vector2(r.position.x + r.size.x - 42, r.position.y + 48)
-				draw_arc(c + Vector2(0, -12), 20, PI, TAU, 24, Color(0.85, 0.82, 0.88), 7.0)
-				draw_rect(Rect2(c.x - 28, c.y - 12, 56, 46), Color(0.72, 0.68, 0.78))
-				draw_circle(c + Vector2(0, 9), 7, Color(0.2, 0.18, 0.26))
+		var cor_num := Color(1, 0.93, 0.72)
+		if especial:
+			cor_num = Color(0.92, 0.72, 1.0)
+		elif extra:
+			cor_num = Color(0.55, 0.98, 0.92)
+		if not liberada:
+			cor_num = Color(0.68, 0.64, 0.7)
+		desenhar_texto_ui(numeros[i], Vector2(cx2, r.position.y + 42), 32, cor_num, true, r.size.x - 70.0)
+		desenhar_texto_ui(nomes[i].to_upper(), Vector2(cx2, r.position.y + 80), 27, Color(1, 0.95, 0.82) if liberada else Color(0.62, 0.59, 0.68), true, r.size.x - 18.0)
+		for st in 3:
+			desenhar_estrela(Vector2(cx2 + (st - 1) * 46.0, r.position.y + r.size.y - 32), 19, st < estrelas[i])
+		if i == prox_card:
+			var selo := Rect2(r.position.x + r.size.x / 2.0 - 85, r.position.y - 21, 170, 40)
+			draw_rect(selo, Color(0.55, 0.36, 0.1, 0.97))
+			draw_rect(selo, Color(1, 0.85, 0.4), false, 3.0)
+			desenhar_texto_ui("PRÓXIMA", Vector2(r.position.x + r.size.x / 2.0, r.position.y + 7), 27, Color(1, 0.95, 0.78))
+		if not liberada:
+			var c := Vector2(r.position.x + r.size.x - 36, r.position.y + 42)
+			draw_arc(c + Vector2(0, -10), 16, PI, TAU, 24, Color(0.85, 0.82, 0.88), 6.0)
+			draw_rect(Rect2(c.x - 23, c.y - 10, 46, 38), Color(0.72, 0.68, 0.78))
+			draw_circle(c + Vector2(0, 8), 6, Color(0.2, 0.18, 0.26))
 	if aviso_t > 0.0:
-		desenhar_texto_ui(aviso, Vector2(tela.x / 2.0, tela.y * 0.975), 35, Color(1, 0.9, 0.65))
+		var placa := Rect2(tela.x / 2.0 - 620, tela.y * 0.140, 1240, 54)
+		draw_rect(placa, Color(0.08, 0.05, 0.14, 0.88))
+		draw_rect(placa, Color(1, 0.85, 0.4, 0.8), false, 2.0)
+		desenhar_texto_ui(aviso, Vector2(tela.x / 2.0, tela.y * 0.140 + 37), 30, Color(1, 0.9, 0.65), true, 1200.0)
 
 func desenhar_pausa(tela: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, tela), Color(0.04, 0.03, 0.1, 0.68))
@@ -4321,6 +4638,40 @@ func rodar_teste() -> void:
 			afirmar(estado == "fases", "card 2-1 travado nao abre com so 1-1 completa")
 			toque_pressionado(rect_fase_card(1, tela).get_center(), 1)
 			afirmar(estado == "jogo" and fase_id == 1, "card 1-2 aberto entra no toque")
+			# 0.9.4 extras no toque: travada antes do chefe, aberta depois;
+			# Defesa/Portais so apos o Guardiao; grade pula slots vazios
+			fases_liberadas = 1
+			estrelas = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+			estado = "fases"
+			toque_pressionado(rect_fase_card(18, tela).get_center(), 1)
+			afirmar(estado == "fases", "extra Lanternas travada antes do chefe do Ato 1")
+			estrelas[2] = 3
+			toque_pressionado(rect_fase_card(18, tela).get_center(), 1)
+			afirmar(estado == "jogo" and fase_id == 18, "extra Lanternas abre apos vencer a Vigilia, sem exigir campanha")
+			estado = "fases"
+			toque_pressionado(rect_fase_card(25, tela).get_center(), 1)
+			afirmar(estado == "fases", "Defesa da Vila travada antes do Guardiao")
+			toque_pressionado(rect_fase_card(24, tela).get_center(), 1)
+			afirmar(estado == "fases", "Escadaria Real travada antes do Rurik")
+			estrelas[14] = 3; estrelas[17] = 3
+			toque_pressionado(rect_fase_card(24, tela).get_center(), 1)
+			afirmar(estado == "jogo" and fase_id == 24, "Escadaria Real abre apos o Rurik")
+			estado = "fases"
+			toque_pressionado(rect_fase_card(25, tela).get_center(), 1)
+			afirmar(estado == "jogo" and fase_id == 25, "Defesa da Vila abre apos o Guardiao")
+			estado = "fases"
+			toque_pressionado(rect_fase_card(26, tela).get_center(), 1)
+			afirmar(estado == "jogo" and fase_id == 26, "Terraco dos Portais abre apos o Guardiao")
+			fases_i = 0; mover_foco_fases(1, 0)
+			afirmar(fases_i == 3, "teclado/gamepad: direita vai do Ato 1 ao Ato 2")
+			mover_foco_fases(0, 1)
+			afirmar(fases_i == 4, "teclado/gamepad: baixo desce na coluna")
+			fases_i = 24; mover_foco_fases(1, 0)
+			afirmar(fases_i == 26, "teclado/gamepad: Escadaria Real -> Terraco dos Portais")
+			mover_foco_fases(0, 1)
+			afirmar(fases_i == 25, "teclado/gamepad: baixo do Terraco cai na Defesa especial")
+			fases_i = 18; mover_foco_fases(0, 1)
+			afirmar(fases_i == 18, "teclado/gamepad: slot vazio sob a extra do Ato 1 nao recebe foco")
 			estado = "fases"
 			toque_pressionado(rect_fases_voltar(tela).get_center(), 1)
 			afirmar(estado == "vila", "botao VOLTAR da selecao volta a vila no toque")
@@ -4334,12 +4685,34 @@ func rodar_teste() -> void:
 				for i in 3:
 					var r := rect_resultado_item(i, t)
 					afirmar(r.position.x >= 0 and r.position.y >= 0 and r.position.x + r.size.x <= t.x and r.position.y + r.size.y <= t.y, "botao resultado %d dentro de %s" % [i, str(t)])
-				for i in 18:
+				for i in 27:
 					var rf := rect_fase_card(i, t)
 					afirmar(rf.position.x >= 0 and rf.position.y >= 0 and rf.position.x + rf.size.x <= t.x and rf.position.y + rf.size.y <= t.y, "card fase %d dentro de %s" % [i, str(t)])
 				for i in 7:
 					var rv := rect_vila_item(i, t)
 					afirmar(rv.position.x >= 0 and rv.position.x + rv.size.x <= t.x and rv.position.y + rv.size.y <= t.y, "placa vila %d dentro de %s" % [i, str(t)])
+			# 0.9.3: clima gotico so nas Cinzas (cheia atos 1-5, 0.9 na
+			# Cidade das Fendas, zero na Luz e na vila), grade nos
+			# shaders de fundo/chao/frente e nevoa de fundo ligada
+			entrar_vila()
+			afirmar(forca_atmosfera_alvo() == 0.0, "atmosfera desligada na vila-menu")
+			iniciar_fase(0)
+			afirmar(forca_atmosfera_alvo() == 0.0, "atmosfera desligada no Reino da Luz")
+			definir_plano(true, false)
+			afirmar(forca_atmosfera_alvo() == 1.0, "atmosfera cheia nas Cinzas do Ato 1")
+			atmosfera_forca = 1.0
+			atualizar_camadas_shader()
+			afirmar(float(mat_fundo_fase.get_shader_parameter("cinzas_forca")) == 1.0 and float(mat_chao_shader.get_shader_parameter("cinzas_forca")) == 1.0 and float(mat_frente_shader.get_shader_parameter("cinzas_forca")) == 1.0, "grade gotico ligado em fundo, chao e frente nas Cinzas")
+			afirmar(camada_nevoa_fundo.visible and float(mat_nevoa_fundo.get_shader_parameter("alpha_max")) > 0.9, "nevoa indigo de fundo ligada nas Cinzas")
+			iniciar_fase(15)
+			definir_plano(true, false)
+			afirmar(is_equal_approx(forca_atmosfera_alvo(), 0.9), "atmosfera 0.9 na Cidade das Fendas (neon legivel)")
+			definir_plano(false, false)
+			afirmar(forca_atmosfera_alvo() == 0.0, "atmosfera desliga ao voltar para a Luz")
+			atmosfera_forca = 0.0
+			atualizar_camadas_shader()
+			afirmar(float(mat_fundo_fase.get_shader_parameter("cinzas_forca")) == 0.0 and not camada_nevoa_fundo.visible, "grade e nevoa zerados na Luz (visual intocado)")
+			entrar_vila()
 		"touch":
 			usar_touch = true
 			iniciar_fase(0)
@@ -4565,6 +4938,9 @@ func rodar_teste() -> void:
 			for i in 50:
 				atualizar_mundo(1.0 / 60.0)
 			afirmar(vel.x > 120.0 and vel.x < 320.0, "lento anda a ~45%% sem travar os controles (vel %.0f)" % vel.x)
+			# sem segunda flecha no meio da espera: o que se mede aqui e
+			# a lentidao expirando sozinha (o disparo ja foi afirmado)
+			inimigos.clear(); projeteis.clear()
 			joy_ativo = false; joy_vec = Vector2.ZERO
 			for i in 140:
 				atualizar_mundo(1.0 / 60.0)
@@ -4813,7 +5189,7 @@ func rodar_teste() -> void:
 		"save":
 			nivel = 3; xp = 40; moedas = 777; fases_liberadas = 2; estrelas = [3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 			salvar_progresso()
-			nivel = 1; moedas = 0; fases_liberadas = 1; estrelas = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+			nivel = 1; moedas = 0; fases_liberadas = 1; estrelas = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 			carregar_progresso()
 			afirmar(nivel == 3 and moedas == 777 and fases_liberadas == 2 and estrelas[0] == 3, "save lateral restaura progresso")
 			# save antigo da 0.7.1: 3 estrelas e Ato 1 completo (fases_liberadas=3)
@@ -4823,7 +5199,8 @@ func rodar_teste() -> void:
 			cfg.set_value("lateral", "estrelas", [3, 2, 1])
 			cfg.save("user://save-lateral.cfg")
 			carregar_progresso()
-			afirmar(estrelas.size() == 18 and estrelas[2] == 1, "save antigo ganha 18 espacos de estrela")
+			afirmar(estrelas.size() == 27 and estrelas[2] == 1, "save antigo ganha 27 espacos de estrela (18+9 extras)")
+			afirmar(fase_desbloqueada(18) and not fase_desbloqueada(19), "extra do Ato 1 abre com chefe vencido; a do Ato 2 segue travada")
 			afirmar(fases_liberadas >= 4, "save antigo com Ato 1 completo abre o Ato 2")
 			var cfg2 := ConfigFile.new()
 			cfg2.set_value("lateral", "fases_liberadas", 9)
@@ -4839,9 +5216,9 @@ func rodar_teste() -> void:
 			cfg3.set_value("lateral", "estrelas", [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3])
 			cfg3.save("user://save-lateral.cfg")
 			carregar_progresso()
-			var total_estrelas := 0
-			for e3 in estrelas: total_estrelas += e3
-			afirmar(estrelas.size() == 18 and total_estrelas == 36 and moedas == 4321, "36 estrelas e progresso preservados na 0.9.0")
+			var soma_estrelas := 0
+			for e3 in estrelas: soma_estrelas += e3
+			afirmar(estrelas.size() == 27 and soma_estrelas == 36 and moedas == 4321 and total_estrelas() == 36, "36 estrelas e progresso preservados na 0.9.4")
 			afirmar(fases_liberadas >= 13 and proxima_fase_jogavel() == 12, "quem completou a 4-3 entra com a 5-1 desbloqueada e selo nela")
 			# save da 0.8.10 com a 5-3 completa: 6-1 desbloqueada com selo
 			var cfg4 := ConfigFile.new()
@@ -4853,8 +5230,24 @@ func rodar_teste() -> void:
 			carregar_progresso()
 			var total_estrelas6 := 0
 			for e6 in estrelas: total_estrelas6 += e6
-			afirmar(estrelas.size() == 18 and total_estrelas6 == 44 and moedas == 5678, "save da 0.8.10 preserva estrelas/moedas na 0.9.0")
+			afirmar(estrelas.size() == 27 and total_estrelas6 == 44 and moedas == 5678, "save da 0.8.10 preserva estrelas/moedas na 0.9.4")
 			afirmar(fases_liberadas >= 16 and proxima_fase_jogavel() == 15, "quem completou a 5-3 entra com a 6-1 desbloqueada e selo nela")
+			# save da 0.9.3 com campanha completa (18 espacos, 54 estrelas):
+			# migra p/ 27 sem perder nada e as 9 extras ja entram abertas
+			var cfg5 := ConfigFile.new()
+			cfg5.set_value("lateral", "nivel", 15)
+			cfg5.set_value("lateral", "moedas", 9999)
+			cfg5.set_value("lateral", "fases_liberadas", 18)
+			cfg5.set_value("lateral", "estrelas", [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3])
+			cfg5.save("user://save-lateral.cfg")
+			carregar_progresso()
+			afirmar(estrelas.size() == 27 and total_estrelas() == 54 and moedas == 9999 and fases_liberadas == 18, "save 0.9.3 completo migra p/ 27 espacos sem perder estrela/moeda")
+			var extras_abertas := 0
+			for i_x in range(18, 27):
+				if fase_desbloqueada(i_x): extras_abertas += 1
+			afirmar(extras_abertas == 9, "quem venceu todos os chefes entra com as 9 extras abertas (%d)" % extras_abertas)
+			afirmar(fase_desbloqueada(24) and fase_desbloqueada(25) and fase_desbloqueada(26), "Escadaria Real, Defesa da Vila e Terraco dos Portais abertos apos Rurik/Guardiao")
+			afirmar(proxima_fase_jogavel() == -1, "campanha completa nao aponta extra como PROXIMA")
 			vol_musica = 0.5; sombra_suave = false; salvar_ajustes()
 			vol_musica = 0.9; sombra_suave = true; carregar_ajustes()
 			afirmar(absf(vol_musica - 0.5) < 0.01 and not sombra_suave, "ajustes mantidos, inclusive SOMBRA DESLIGADA")
@@ -5139,12 +5532,59 @@ func rodar_teste() -> void:
 			afirmar(resultado.get("final", false), "vitoria sobre o Guardiao marca o final do Ato 6")
 			toque_pressionado(rect_resultado_item(0, tela).get_center(), 1)
 			afirmar(estado == "vila", "resultado VOLTAR A VILA no toque")
+			# 0.9.4: as 9 extras jogaveis ate o portal, 6 ondas, slime
+			# presente, inimigos nos dois planos, sem avancar a campanha
+			for fid_x in range(18, 27):
+				iniciar_fase(fid_x)
+				var slimes_x := 0
+				var planos_x := {}
+				for onda_x in ondas:
+					for item_x in onda_x.lista:
+						if item_x[0] in ["geleia", "geleia_neon"]: slimes_x += 1
+						planos_x[item_x[1]] = true
+				afirmar(ondas.size() == 6 and slimes_x >= 2 and planos_x.has("luz") and planos_x.has("cinzas"), "extra %s: 6 ondas, slime x%d, dois planos" % [FASES[fid_x].nome, slimes_x])
+				onda_atual = ondas.size()
+				atualizar_mundo(0.016)
+				afirmar(portal_aberto, "portal abre ao limpar a extra %s" % FASES[fid_x].nome)
+				teste_entrar_portal()
+				afirmar(estado == "resultado" and resultado.vitoria and estrelas[fid_x] >= 1, "extra %s completa e salva estrela" % FASES[fid_x].nome)
+			afirmar(fases_liberadas == 18, "extras nao avancam nem travam a campanha principal")
+			resultado = {"vitoria": true, "estrelas": 3, "tempo": 300.0, "moedas": 900, "fase": 18}
+			afirmar(resultado_itens()[0] == "Próxima fase" and proxima_extra_apos(18) == 19, "resultado de extra oferece a proxima extra desbloqueada")
+			resultado = {"vitoria": true, "estrelas": 3, "tempo": 300.0, "moedas": 900, "fase": 26}
+			afirmar(resultado_itens() == ["Fases", "Voltar à vila"], "ultima extra sem proxima: FASES/VOLTAR, sem botao morto")
+			iniciar_fase(18); definir_plano(true, false)
+			afirmar(forca_atmosfera_alvo() == 1.0, "clima gotico cheio nas Cinzas da extra do Ato 1")
+			iniciar_fase(24); definir_plano(true, false)
+			afirmar(forca_atmosfera_alvo() == 1.0, "clima gotico cheio nas Cinzas da Escadaria Real")
+			iniciar_fase(25); definir_plano(true, false)
+			afirmar(forca_atmosfera_alvo() == 1.0, "clima gotico cheio na noite da Defesa da Vila")
+			iniciar_fase(26); definir_plano(true, false)
+			afirmar(absf(forca_atmosfera_alvo() - 0.9) < 0.01, "Terraco dos Portais com 0.9 como a Cidade das Fendas")
 	print("TESTE ", teste_modo, ": ", teste_ok, "/", teste_total)
 	get_tree().quit(0 if teste_ok == teste_total else 1)
 
 func preparar_shot() -> void:
 	var base_shot := shot_nome.replace("-2220", "")
-	usar_touch = base_shot in ["combate", "fenda-luz", "fenda-cinzas", "chefe", "portal", "portal-fechado", "portal-cinzas", "portal-fechado-cinzas", "portal-abertura", "portal-encostado", "floresta-luz", "floresta-cinzas", "montanha-luz", "montanha-cinzas", "ruinas-luz", "ruinas-cinzas", "chefe-gargula", "chefe-pedra", "lago-luz", "lago-cinzas", "deserto-luz", "deserto-cinzas", "chefe-malakhor", "chefe-malakhor-cinzas", "combo-alto", "chefe-barra", "portal-entrada", "chefe-cinzas", "portal-selado-restante", "palacio-salao", "palacio-vitrais-cinzas", "rurik-luz", "rurik-cinzas", "futuro-luz", "futuro-cinzas", "guardiao-luz", "guardiao-cinzas", "slime-neon", "sombra-palacio-atual", "sombra-palacio-sem", "sombra-palacio-suave", "sombra-floresta-atual", "sombra-floresta-sem", "sombra-floresta-suave", "sombra-cinzas-atual", "sombra-cinzas-sem", "sombra-cinzas-suave", "andar1", "andar2", "andar3", "combo1", "combo2", "combo3", "esquerda", "dano", "queda", "morte", "giro", "rolar"]
+	usar_touch = base_shot.begins_with("extra-") or base_shot in ["selecao-094", "resultado-extra", "combate", "fenda-luz", "fenda-cinzas", "chefe", "portal", "portal-fechado", "portal-cinzas", "portal-fechado-cinzas", "portal-abertura", "portal-encostado", "floresta-luz", "floresta-cinzas", "montanha-luz", "montanha-cinzas", "ruinas-luz", "ruinas-cinzas", "chefe-gargula", "chefe-pedra", "lago-luz", "lago-cinzas", "deserto-luz", "deserto-cinzas", "chefe-malakhor", "chefe-malakhor-cinzas", "combo-alto", "chefe-barra", "portal-entrada", "chefe-cinzas", "portal-selado-restante", "palacio-salao", "palacio-vitrais-cinzas", "rurik-luz", "rurik-cinzas", "futuro-luz", "futuro-cinzas", "guardiao-luz", "guardiao-cinzas", "slime-neon", "sombra-palacio-atual", "sombra-palacio-sem", "sombra-palacio-suave", "sombra-floresta-atual", "sombra-floresta-sem", "sombra-floresta-suave", "sombra-cinzas-atual", "sombra-cinzas-sem", "sombra-cinzas-suave", "andar1", "andar2", "andar3", "combo1", "combo2", "combo3", "esquerda", "dano", "queda", "morte", "giro", "rolar"]
+	if base_shot.begins_with("extra-"):
+		var mapa_extra := {"extra-lanternas": 18, "extra-torre": 19, "extra-portao": 20, "extra-terraco": 21, "extra-lago": 22, "extra-desfiladeiro": 23, "extra-escadaria": 24, "extra-defesa": 25, "extra-portais": 26}
+		var chave_extra := base_shot.replace("-luz", "").replace("-cinzas", "")
+		iniciar_fase(int(mapa_extra.get(chave_extra, 18)))
+		onda_atual = 1; invencivel_t = 99.0
+		pos = Vector2(1750, 150)
+		camera_x = 820.0
+		var tipos_shot: Array = ondas[0].lista
+		for k in mini(4, tipos_shot.size()):
+			criar_inimigo(tipos_shot[k][0], "cinzas" if base_shot.ends_with("-cinzas") else "luz", 1980.0 + k * 230.0, 95.0 + (k % 3) * 45.0)
+			inimigos[-1].estado = "perseguir"
+		if base_shot.ends_with("-cinzas"):
+			definir_plano(true, false)
+			atmosfera_forca = forca_atmosfera_alvo()
+			atualizar_camadas_shader()
+		tempo = 2.35
+		shot_congelado = true
+		return
 	match base_shot:
 		"boot":
 			pass # primeira tela apos abrir: vila-menu direto, sem toque
@@ -5274,12 +5714,18 @@ func preparar_shot() -> void:
 			camera_x = clampf(pos.x - get_viewport_rect().size.x * 0.40, 0.0, mundo_largura)
 			tempo = 2.35
 			shot_congelado = true
-		"fases", "selecao-ato6":
+		"fases", "selecao-ato6", "selecao-094":
 			entrar_vila()
-			fases_liberadas = 16
-			estrelas = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 0, 0, 0]
+			fases_liberadas = 18
+			estrelas = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 3, 2, 0, 3, 2, 0, 2, 3, 0]
 			estado = "fases"
-			fases_i = 15
+			fases_i = 25
+		"resultado-extra":
+			iniciar_fase(25)
+			resultado = {"vitoria": true, "estrelas": 3, "tempo": 287.0, "moedas": 1840, "fase": 25, "bonus": 390}
+			resultado_i = 0
+			estado = "resultado"
+			shot_congelado = true
 		"floresta-luz", "floresta-cinzas":
 			iniciar_fase(0)
 			onda_atual = ondas.size(); invencivel_t = 99.0

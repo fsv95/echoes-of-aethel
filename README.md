@@ -19,8 +19,34 @@ Aethel**, onde o trono está vazio e os guardas ainda cumprem ordens de alguém
 ausente, e a **Cidade das Fendas**: um Aethel futuro onde a calamidade virou
 tecnologia de fendas e o **Guardião do Relógio** costura passado e futuro.
 
-## Versão atual: 0.9.2-beta
+## Versão atual: 0.9.4-beta
 
+- **9 fases extras opcionais (0.9.4)**: cenários novos do Fabrício em
+  pares Luz/Cinzas (2560px, animados pelo método de máscaras dele) —
+  Floresta das Lanternas (Ato 1), Torre da Cachoeira (Ato 2), Portão
+  Selado e Terraço das Ruínas (Ato 3), Lago do Santuário e
+  Desfiladeiro do Sol (Ato 4), Escadaria Real (Ato 5), Terraço dos
+  Portais (Ato 6) e a especial **Defesa da Vila** na praça do menu.
+  Cada extra abre ao vencer o chefe do ato, não trava a campanha,
+  tem 6 ondas temáticas nos dois planos, slime presente, elite na
+  onda final, estrelas próprias (total 81) e recompensa um pouco
+  maior. Seleção redesenhada em grade 6×5 com extras marcadas
+  EXTRA/ESPECIAL e total de estrelas no topo. Instala sobre a 0.9.3
+  mantendo save, ajustes e estrelas (quem já venceu os chefes entra
+  com as extras abertas)
+- **Clima gótico no Vale das Cinzas (0.9.3)**: atmosfera aprovada em
+  prévia aplicada só ao plano das Cinzas em todos os atos — grade
+  índigo/abismo sobre fundo e chão (roxo/neon esfriam, dessatura e
+  escurece com a distância), névoa índigo em camadas com parallax
+  leve, poeira luminosa marfim/âmbar esparsa, silhueta escura no
+  primeiro plano e vinheta suave; lanternas e luzes âmbar existentes
+  protegidas como pontos quentes raros. Força cheia nos atos 1-5 e
+  0,9 na Cidade das Fendas (neon legível); a troca com a bússola
+  interpola o clima no pico do brilho. Personagens, portal, HUD e
+  botões fora do tratamento, com cores e leitura intactas; Reino da
+  Luz e vila-menu intocados, fundos HD aprovados sem regenerar nada
+  (grade por shader, reversível). Gameplay intacto; instala sobre a
+  0.9.2 mantendo save e estrelas
 - **Correções de interface (0.9.2)**: o jogo abre direto no menu da
   Vila de Aethel, sem toque para iniciar (música da vila desde a
   abertura; arte do título segue nos painéis de história do Novo
@@ -104,7 +130,7 @@ tecnologia de fendas e o **Guardião do Relógio** costura passado e futuro.
   integrada ao fundo, rolando com a câmera sem emenda
 - **Vila-menu inicial**: título, vila desenhada e placas de madeira — Fases, Novo
   Jogo, Loja, Ferreiro, Ajustes, Como Jogar e Sair, sem ícones
-- **6 atos e 18 fases**: Floresta dos Sinos, Montanha do Norte, Ruínas do Véu,
+- **6 atos, 18 fases principais e 9 extras opcionais**: Floresta dos Sinos, Montanha do Norte, Ruínas do Véu,
   Lago/Deserto, Palácio de Aethel e Cidade das Fendas, cada fase nos dois
   planos, com cadeados, estrelas e botão Próxima Fase
 - **Bússola entre planos**: troque entre Reino da Luz e Vale das Cinzas no mesmo
@@ -123,8 +149,9 @@ tecnologia de fendas e o **Guardião do Relógio** costura passado e futuro.
 - Fundos desenhados completos em tela cheia, chão com profundidade em cada ato,
   parallax, poeira nos pés e sombra de contato
 - Progressão com nível, EXP, moedas, poções, loja e ferreiro na vila
-- **Slime redonda sem pernas em 16 das 18 fases**: verde na Luz, roxa nas
-  Cinzas, dourada no palácio e neon roxo/ciano na Cidade das Fendas
+- **Slime redonda sem pernas em 16 das 18 principais e em todas as 9
+  extras**: verde na Luz, roxa nas Cinzas, dourada no palácio e neon
+  roxo/ciano na Cidade das Fendas e na Defesa da Vila
 - **Android**: joystick e botões touch desenhados sem texto (Atacar, Giro,
   Corte, Bússola, Rolar, Poção e Pausa), telas 20:9 e 18.5:9
 - **PC**: tela cheia direto, teclas editáveis e suporte a gamepad
@@ -133,11 +160,11 @@ tecnologia de fendas e o **Guardião do Relógio** costura passado e futuro.
 
 Baixe na aba [Releases](https://github.com/fsv95/echoes-of-aethel/releases):
 
-- **Android**: `EchoesOfAethel 0.9.2-beta.apk` — instale por cima da versão
+- **Android**: `EchoesOfAethel 0.9.4-beta.apk` — instale por cima da versão
   anterior para manter o progresso
-- **Windows**: `EchoesOfAethel 0.9.2-beta-windows.zip` — extraia e abra o
+- **Windows**: `EchoesOfAethel 0.9.4-beta-windows.zip` — extraia e abra o
   executável
-- **Código-fonte completo**: `EchoesOfAethel-0.9.2-beta-codigo-fonte.zip` —
+- **Código-fonte completo**: `EchoesOfAethel-0.9.4-beta-codigo-fonte.zip` —
   projeto inteiro para abrir no Godot 4.7.2, com todos os assets e as
   instruções no `LEIAME-CODIGO.txt`
 
