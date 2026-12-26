@@ -19,8 +19,26 @@ Aethel**, onde o trono está vazio e os guardas ainda cumprem ordens de alguém
 ausente, e a **Cidade das Fendas**: um Aethel futuro onde a calamidade virou
 tecnologia de fendas e o **Guardião do Relógio** costura passado e futuro.
 
-## Versão atual: 0.9.4-beta
+## Versão atual: 0.9.8-beta
 
+- **Portal lateral (0.9.7)**: o portal de saída virou a parede de
+  pedra de lado da arte do Fabrício, colada no final de cada fase,
+  mais fina que o frontal antigo, abertura estreita com vórtice
+  roxo, correntes e cadeado quando selado e runas douradas na Luz.
+  Só abre com a fase limpa e não cobre os botões. Instala sobre a
+  0.9.6/0.9.5/0.9.4 mantendo o save.
+- **Fundos das extras refeitos (0.9.6)**: as 9 fases extras ganharam
+  fundos novos 2560×1440 em acabamento toon combinando com os
+  personagens, chão integrado na cena (sem tile genérico), máscaras
+  de animação refeitas e título/introdução em HD com "O VÉU PARTIDO"
+  acentuado. Portal clareia atrás dos botões com indicador, números
+  e nomes de elite em multidão não empilham. Instala sobre a
+  0.9.5/0.9.4 mantendo o save.
+- **Vistoria completa de bugs (0.9.5)**: auditoria de código e
+  assets — extra em perfil novo, invencibilidade pós-morte, pausa
+  sem saída, invocações de chefe sem teto, save corrompido,
+  fragmentos de quadro vizinho em sprites e peso morto no pacote
+  corrigidos; instala sobre a 0.9.4 mantendo o save.
 - **9 fases extras opcionais (0.9.4)**: cenários novos do Fabrício em
   pares Luz/Cinzas (2560px, animados pelo método de máscaras dele) —
   Floresta das Lanternas (Ato 1), Torre da Cachoeira (Ato 2), Portão
@@ -160,11 +178,11 @@ tecnologia de fendas e o **Guardião do Relógio** costura passado e futuro.
 
 Baixe na aba [Releases](https://github.com/fsv95/echoes-of-aethel/releases):
 
-- **Android**: `EchoesOfAethel 0.9.4-beta.apk` — instale por cima da versão
+- **Android**: `EchoesOfAethel 0.9.8-beta.apk` — instale por cima da versão
   anterior para manter o progresso
-- **Windows**: `EchoesOfAethel 0.9.4-beta-windows.zip` — extraia e abra o
+- **Windows**: `EchoesOfAethel 0.9.8-beta-windows.zip` — extraia e abra o
   executável
-- **Código-fonte completo**: `EchoesOfAethel-0.9.4-beta-codigo-fonte.zip` —
+- **Código-fonte completo**: `EchoesOfAethel-0.9.8-beta-codigo-fonte.zip` —
   projeto inteiro para abrir no Godot 4.7.2, com todos os assets e as
   instruções no `LEIAME-CODIGO.txt`
 
